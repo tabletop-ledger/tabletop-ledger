@@ -40,24 +40,20 @@ Supported signals:
 
 ## Diagnostic links
 
-When replay is explicitly accepted and available in the build, errors carry
-the SDK's short-lived session ID and PostHog log records carry the SDK's
-anonymous installation ID and session ID. This lets maintainers connect a
-diagnostic to a recording if one exists or group entries from the same install.
-Missing IDs are not fabricated; an older crash with no stored session might
-have no recording link. These are pseudonymous identifiers, not named profiles.
-Person profiles stay disabled: filter Logs by the anonymous ID. A person
-profile's Logs tab requires a profile, which Ledger does not create.
-This depends on the masked replay integration in
-[PR #262](https://github.com/tabletop-ledger/tabletop-ledger/pull/262),
-its validated build gate, and the refreshed analytics consent. Previous
-analytics consent alone does not permit these additional links.
+When usage analytics is on, PostHog creates a pseudonymous person profile
+under the SDK-generated installation UUID. SDK log records carry the same ID
+as analytics and exceptions, enabling installation lookup and the person
+profile’s Logs tab. Ledger never calls identify with a name, account, or
+cross-device ID. Default person properties and geographic enrichment remain
+disabled. Existing field redaction still applies. Session IDs are not attached
+to logs or exceptions; neither recording nor replay is enabled by this change.
+Turning off the current analytics switch revokes future uploads.
 
-The pinned SDK emits [PostHog’s recognized `posthogDistinctId` and `sessionId` fields](https://posthog.com/docs/logs/installation/pino) on OTLP logs and
-preserves crash-time event context when present. Before rollout, use a separate
-test project to verify a synthetic log, nonfatal error, and relaunch after a
-synthetic crash point to the right recording, and that all new link fields stay
-off when the updated analytics disclosure has not been accepted.
+Before rollout, verify the profile Logs tab and error association in a separate
+PostHog project with a synthetic install. Check that opt-out stops both and
+review App Store privacy disclosures before releasing, including whether
+the installation identifier makes usage data and diagnostics linked to a user
+under Apple’s definitions.
 
 ## iCloud Sync and display-name adoption
 
@@ -179,12 +175,12 @@ Keep the underlying counts visible when volume is low.
 ## Consent and verification
 
 App-level event properties are allowlisted. The SDK can associate events using
-an anonymous installation identifier after consent; this is not equivalent to
-the old independent UUID for every event. Logs remove their SDK identity
-context. Events opt out of GeoIP enrichment. Source IP is visible in transit;
+a pseudonymous installation identifier after consent; this is not equivalent to
+the old independent UUID for every event. Logs retain only the SDK installation
+ID for correlation; session and screen context stay off. Events opt out of GeoIP enrichment. Source IP is visible in transit;
 keep server-side IP discard enabled. Crash reports contain diagnostic stack
 data; redact exception reason strings and do not pass raw application errors.
-Person profiles are disabled and the app does not identify a user.
+Pseudonymous installation profiles are enabled. Ledger never identifies a named user.
 
 On withdrawal, block the old SDK network generation, cancel its network
 tasks, opt out and close the SDK, then remove the version-pinned event/log

@@ -770,7 +770,6 @@ print("PASS: recap reports blank and long scores, zero, one or multiple winners,
 
 // Correlation keeps the SDK's UUID string unchanged and fails closed.
 let diagnosticID = "d319099d-120d-4add-b370-3db40d1922ab"
-assert(DiagnosticCorrelation.identifier(diagnosticID, enabled: true) == diagnosticID)
-assert(DiagnosticCorrelation.identifier(diagnosticID, enabled: false) == nil)
-assert(DiagnosticCorrelation.identifier("test@example.invalid", enabled: true) == nil)
-assert(DiagnosticCorrelation.identifier(nil, enabled: true) == nil)
+assert(DiagnosticCorrelation.installationID(diagnosticID) == diagnosticID)
+assert(DiagnosticCorrelation.installationID("test@example.invalid") == nil)
+assert(DiagnosticCorrelation.installationID(nil) == nil)

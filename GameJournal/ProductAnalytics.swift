@@ -1,8 +1,8 @@
 import Foundation
 
 enum DiagnosticCorrelation {
-    static func identifier(_ value: Any?, enabled: Bool) -> String? {
-        guard enabled, let id = value as? String, UUID(uuidString: id) != nil else { return nil }
+    static func installationID(_ value: String?) -> String? {
+        guard let id = value, UUID(uuidString: id) != nil else { return nil }
         return id
     }
 }
@@ -380,14 +380,11 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.preloadFeatureFlags = false
         config.sendFeatureFlagEvent = false
         config.setDefaultPersonProperties = false
-        config.personProfiles = .never
+        config.personProfiles = .always
         config.disableGeoIp = true
         config.sessionReplay = false
         config.surveys = false
         config.errorTrackingConfig.autoCapture = true
-        // True only when the validated build AND the refreshed analytics consent
-        // enable replay. Do not attach additional IDs under the previous consent.
-        let diagnosticLinksEnabled = config.sessionReplay
         config.setBeforeSend { (event: PostHogEvent) -> PostHogEvent? in
             let issuedEvents: Set<String> = [
                 FeatureAdoption.eventName, "Application Installed", "Application Updated", "Application Opened",
@@ -423,10 +420,6 @@ private final class PostHogConsentSink: AnalyticsSink {
                 properties["sync_step"] = step
             }
             if event.event == "$exception" {
-                // Keep the SDK's captured ID, including crash-time context. Never
-                // replace a missing old ID with the new launch's session.
-                properties["$session_id"] = DiagnosticCorrelation.identifier(
-                    event.properties["$session_id"], enabled: diagnosticLinksEnabled)
                 properties.merge(CatalogFailure.sanitizedProperties(event.properties)) { _, validated in validated }
             }
             if let exceptions = properties["$exception_list"] as? [[String: Any]] {
@@ -447,7 +440,11 @@ private final class PostHogConsentSink: AnalyticsSink {
             }
             properties["$geoip_disable"] = true
             event.properties = properties
-            event.options["process_person_profile"] = false
+            // Profile attribution uses only the SDK's randomly generated
+            // installation UUID. This also prevents a crash captured with
+            // older settings from creating a profile with a non-UUID ID.
+            guard DiagnosticCorrelation.installationID(event.distinctId) != nil else { return nil }
+            event.options["process_person_profile"] = true
             return event
         }
 
@@ -455,8 +452,8 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.logs.environment = "production"
         config.logs.setBeforeSend { record in
             // These are populated by the SDK. Ledger never identifies a person.
-            record.distinctId = DiagnosticCorrelation.identifier(record.distinctId, enabled: diagnosticLinksEnabled)
-            record.sessionId = DiagnosticCorrelation.identifier(record.sessionId, enabled: diagnosticLinksEnabled)
+            record.distinctId = DiagnosticCorrelation.installationID(record.distinctId)
+            record.sessionId = nil
             record.screenName = nil
             record.featureFlagKeys = []
             return record
