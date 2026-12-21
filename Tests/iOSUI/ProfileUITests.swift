@@ -187,13 +187,17 @@ final class ProfileUITests: XCTestCase {
         XCTAssertEqual(toggle.label, "Share usage analytics")
         XCTAssertEqual(toggle.value as? String, "1")
         toggleAnalytics(toggle)
-        XCTAssertEqual(toggle.value as? String, "0")
+        let withdrawn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [withdrawn], timeout: 5), .completed,
+                       "Opting out updates the visible analytics switch")
         XCTAssertTrue(app.links["Privacy Policy"].isHittable)
         let explanation = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "diagnostics", "journal contents")
         XCTAssertTrue(app.staticTexts.matching(explanation).firstMatch.exists)
         XCTAssertTrue(app.staticTexts.matching(adoptionDisclosure).firstMatch.exists)
         toggleAnalytics(toggle)
-        XCTAssertEqual(toggle.value as? String, "1")
+        let granted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [granted], timeout: 5), .completed,
+                       "Re-enabling updates the visible analytics switch")
     }
 
     func testAnalyticsSheetResistsSwipeAndSkipKeepsSharingOff() throws {
@@ -312,7 +316,7 @@ final class ProfileUITests: XCTestCase {
 
     private func toggleAnalytics(_ toggle: XCUIElement) {
         let control = toggle.switches.firstMatch
-        (control.exists ? control : toggle).tap()
+        (control.isHittable ? control : toggle).tap()
     }
 
     private func profileElement(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
