@@ -633,6 +633,38 @@ struct StoreTests {
             return AnalyticsConsent(defaults: defaults, makeSink: makeSink)
         }
 
+        let replaySuite = "ledger-consent-replay-\(UUID())"
+        guard let replayDefaults = UserDefaults(suiteName: replaySuite) else {
+            throw Failure(description: "Cannot open isolated replay preferences")
+        }
+        defer { replayDefaults.removePersistentDomain(forName: replaySuite) }
+        replayDefaults.set("granted", forKey: AnalyticsConsent.preferenceKey)
+        var replayModes: [Bool] = []
+        var replaySinks: [BufferedAnalyticsSink] = []
+        func makeReplaySink(_ replay: Bool) -> any AnalyticsSink {
+            replayModes.append(replay)
+            let sink = BufferedAnalyticsSink()
+            replaySinks.append(sink)
+            return sink
+        }
+        let replayConsent = AnalyticsConsent(defaults: replayDefaults, offersReplay: true, makeSink: makeReplaySink)
+        try check(replayModes == [false] && !replayConsent.sharesReplay, "Analytics consent does not grant replay")
+        replayConsent.setReplaySharing(true)
+        try check(replayConsent.sharesReplay && replayModes == [false, true], "Explicit consent starts replay")
+        replayConsent.setReplaySharing(false)
+        try check(!replayConsent.sharesReplay && replayModes == [false, true, false],
+                  "Replay withdrawal restarts analytics without replay")
+        replayConsent.setReplaySharing(true)
+        replayConsent.setSharing(false)
+        replayConsent.setSharing(true)
+        try check(replayModes == [false, true, false, true, false],
+                  "Withdrawing analytics clears replay consent before re-enabling")
+        replayDefaults.set(true, forKey: AnalyticsConsent.replayPreferenceKey)
+        let locked = AnalyticsConsent(defaults: replayDefaults, offersReplay: false, makeSink: makeReplaySink)
+        locked.setReplaySharing(true)
+        try check(!locked.sharesReplay && replayModes.last == false,
+                  "A release without the validation gate can never enable replay")
+
         let fresh = AnalyticsConsent(defaults: freshDefaults, makeSink: makeSink)
         try check(fresh.choice == .unprompted && !fresh.isSharing, "New installs start off and can show the prompt")
         fresh.capture(.playAgainUsed)

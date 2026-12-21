@@ -257,3 +257,24 @@ The opt-in describes actions and excludes journal contents. Settings describes
 optional usage and diagnostics. Review the updated policy and confirm published
 disclosures before shipping. In an isolated project check that no free text,
 links, record IDs or recipient identifiers accompany the categories above.
+
+
+## Masked session replay (not enabled in shipping builds)
+
+Usage analytics consent never permits replay. In a validation build, replay is
+a separate, default-off setting under Settings → Privacy, available only while
+usage analytics is on. Disabling either switch closes and revokes the current
+SDK connection and discards queued data; already received recordings are not
+automatically deleted. Replay keeps SDK text, image, and system-view masking
+enabled and disables replay network telemetry.
+
+Before setting the Boolean `LedgerMaskedReplayValidated` Info.plist key in a
+shipping build, validate on a physical iPhone with a separate PostHog test
+project and invented private data. Inspect **received** recordings across
+History, Me, the editor, photos, Contacts, sharing and system sheets, including
+animations, overlays and keyboard transitions. Verify text, scores, notes,
+names, game titles, photos, contacts and share links cannot be reconstructed,
+and confirm snapshots stop after either opt-out, including after relaunch.
+Confirm receipt in the dashboard and update App Store privacy disclosures before
+release. Do not use a real journal or enable recording in the production project
+for this validation.

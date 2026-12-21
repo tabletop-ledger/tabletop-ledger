@@ -41,3 +41,14 @@ If you opt in, each new save tells us whether you used Play Again or a scoring b
 We also count draft starts, the stage where you discard a draft, catalog search outcomes when you save or discard, how you add expansions, types of filters applied and responses to feature prompts. For sharing, we count invitation creation, completed share actions, acceptance attempts and broad failure categories, received recap views, changes to whether a recap counts in stats and actions on sharing and player requests. We may record which part of the app you used. We don’t send the destination, recipient, invitation link, session ID or shared content to PostHog. PostHog may associate actions using an anonymous installation identifier. Diagnostics can include app and OS versions, stack traces, and limited operational logs. PostHog receives no search text, game titles, expansion names or IDs, catalog identifiers, suggestion names, player names, contacts, scores, ratings, notes or photos. We disable geographic enrichment; PostHog can see the connection's IP address in transit and is configured to discard it. We do not use this data to follow you across other companies' apps or sites.
 
 You can stop future collection by opening **Me → Settings → Privacy** and turning off **Share usage analytics**. This does not remove events already sent. Contact [hello@luis.app](mailto:hello@luis.app) with privacy questions.
+
+
+### Optional masked session replay
+
+Session replay is not enabled in shipping builds at present. If it becomes
+available, it will require a separate opt-in under Settings → Privacy in
+addition to usage analytics. PostHog would receive masked screen recordings
+and interaction coordinates to help diagnose usability issues. Text, images,
+system pickers and network telemetry are excluded. You can stop future sharing
+by turning off either setting. Turning it off does not delete recordings
+already received.

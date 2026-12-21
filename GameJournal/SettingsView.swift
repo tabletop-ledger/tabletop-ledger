@@ -44,6 +44,13 @@ struct SettingsView: View {
                     Toggle("Share usage analytics", isOn: Binding(get: { consent.isSharing }, set: consent.setSharing))
                         .accessibilityIdentifier("share-usage-analytics")
                         .accessibilityHint("Shares app usage and diagnostics to help improve Ledger.")
+                    if consent.offersReplay, consent.isSharing {
+                        Toggle("Share masked session replay",
+                               isOn: Binding(get: { consent.sharesReplay }, set: consent.setReplaySharing))
+                            .accessibilityIdentifier("share-masked-session-replay")
+                        Text("Optional. Sends masked screen recordings and taps to help improve Ledger. Text, images, system pickers, and network details are excluded.")
+                            .font(.footnote)
+                    }
                 }
                 PrivacyPolicyLink(fillsRow: true)
             } header: {

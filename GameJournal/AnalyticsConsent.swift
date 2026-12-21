@@ -27,19 +27,29 @@ final class AnalyticsConsent {
     static let preferenceKey = "expandedProductAnalyticsConsent"
 
     private let defaults: UserDefaults
-    private let makeSink: @MainActor () -> any AnalyticsSink
+    private let makeSink: @MainActor (Bool) -> any AnalyticsSink
+    static let replayPreferenceKey = "shareMaskedSessionReplay"
+    let offersReplay: Bool
+    private(set) var sharesReplay: Bool
     @ObservationIgnored private var sink: (any AnalyticsSink)?
     @ObservationIgnored private var onSharingEnabled: (@MainActor () -> Void)?
     private(set) var choice: Choice
 
     var isSharing: Bool { choice == .granted }
 
-    init(defaults: UserDefaults, makeSink: @escaping @MainActor () -> any AnalyticsSink) {
+    convenience init(defaults: UserDefaults, makeSink: @escaping @MainActor () -> any AnalyticsSink) {
+        self.init(defaults: defaults, offersReplay: false) { _ in makeSink() }
+    }
+
+    init(defaults: UserDefaults, offersReplay: Bool, makeSink: @escaping @MainActor (Bool) -> any AnalyticsSink) {
         self.defaults = defaults
         self.makeSink = makeSink
         // The previous two-event preference does not grant this consent.
-        choice = defaults.string(forKey: Self.preferenceKey).flatMap(Choice.init(rawValue:)) ?? .unprompted
-        if isSharing { sink = makeSink() }
+        let savedChoice = defaults.string(forKey: Self.preferenceKey).flatMap(Choice.init(rawValue:)) ?? .unprompted
+        choice = savedChoice
+        self.offersReplay = offersReplay
+        sharesReplay = offersReplay && savedChoice == .granted && defaults.bool(forKey: Self.replayPreferenceKey)
+        if isSharing { sink = makeSink(sharesReplay) }
     }
 
     func recordPromptShown() -> Bool {
@@ -59,13 +69,25 @@ final class AnalyticsConsent {
         guard choice != next else { return }
         save(next)
         if sharing {
-            sink = makeSink()
+            sink = makeSink(sharesReplay)
             onSharingEnabled?()
         } else {
+            sharesReplay = false
+            defaults.removeObject(forKey: Self.replayPreferenceKey)
             let previous = sink
             sink = nil
             previous?.stopAndDiscard()
         }
+    }
+
+    func setReplaySharing(_ enabled: Bool) {
+        guard offersReplay, isSharing, sharesReplay != enabled else { return }
+        let previous = sink
+        sink = nil
+        previous?.stopAndDiscard()
+        defaults.set(enabled, forKey: Self.replayPreferenceKey)
+        sharesReplay = enabled
+        sink = makeSink(enabled)
     }
 
     func capture(_ event: ProductEvent) {

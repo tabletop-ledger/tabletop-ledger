@@ -342,8 +342,10 @@ extension ProductAnalytics {
     @MainActor
     static func forProductionApp(bundleID: String?) -> Self {
         guard bundleID == productionBundleID else { return .disabled }
-        return ProductAnalytics(consent: AnalyticsConsent(defaults: .standard) {
-            PostHogConsentSink(bundleID: productionBundleID)
+        // No shipping build sets this key until masked replay is verified on device.
+        let offersReplay = (Bundle.main.object(forInfoDictionaryKey: "LedgerMaskedReplayValidated") as? Bool) == true
+        return ProductAnalytics(consent: AnalyticsConsent(defaults: .standard, offersReplay: offersReplay) { replay in
+            PostHogConsentSink(bundleID: productionBundleID, replay: replay)
         })
     }
 }
@@ -357,7 +359,7 @@ private final class PostHogConsentSink: AnalyticsSink {
     private let generation = UUID().uuidString
     private var started = false
 
-    init(bundleID: String) {
+    init(bundleID: String, replay: Bool) {
         self.bundleID = bundleID
         if UserDefaults.standard.bool(forKey: Self.purgePreference) {
             guard discardQueues() else { return }
@@ -375,10 +377,19 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.setDefaultPersonProperties = false
         config.personProfiles = .never
         config.disableGeoIp = true
-        config.sessionReplay = false
+        config.sessionReplay = replay
+        config.sessionReplayConfig.maskAllTextInputs = true
+        config.sessionReplayConfig.maskAllImages = true
+        config.sessionReplayConfig.maskAllSandboxedViews = true
+        config.sessionReplayConfig.captureNetworkTelemetry = false
         config.surveys = false
         config.errorTrackingConfig.autoCapture = true
         config.setBeforeSend { (event: PostHogEvent) -> PostHogEvent? in
+            if event.event == "$snapshot" {
+                guard replay else { return nil }
+                event.options["process_person_profile"] = false
+                return event
+            }
             let issuedEvents: Set<String> = [
                 FeatureAdoption.eventName, "Application Installed", "Application Updated", "Application Opened",
                 "Application Backgrounded", "$screen", "$exception", "session_created",
