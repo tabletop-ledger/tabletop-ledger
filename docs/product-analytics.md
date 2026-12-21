@@ -46,10 +46,14 @@ anonymous installation ID and session ID. This lets maintainers connect a
 diagnostic to a recording if one exists or group entries from the same install.
 Missing IDs are not fabricated; an older crash with no stored session might
 have no recording link. These are pseudonymous identifiers, not named profiles.
-Person profiles stay disabled; PostHog's person page is not promised.
-Previous analytics consent alone does not permit these additional links.
+Person profiles stay disabled: filter Logs by the anonymous ID. A person
+profile's Logs tab requires a profile, which Ledger does not create.
+This depends on the masked replay integration in
+[PR #262](https://github.com/tabletop-ledger/tabletop-ledger/pull/262),
+its validated build gate, and the refreshed analytics consent. Previous
+analytics consent alone does not permit these additional links.
 
-The pinned SDK emits `posthogDistinctId` and `sessionId` on OTLP logs and
+The pinned SDK emits [PostHog’s recognized `posthogDistinctId` and `sessionId` fields](https://posthog.com/docs/logs/installation/pino) on OTLP logs and
 preserves crash-time event context when present. Before rollout, use a separate
 test project to verify a synthetic log, nonfatal error, and relaunch after a
 synthetic crash point to the right recording, and that all new link fields stay
