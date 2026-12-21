@@ -1,5 +1,12 @@
 import Foundation
 
+enum DiagnosticCorrelation {
+    static func installationID(_ value: String?) -> String? {
+        guard let id = value, UUID(uuidString: id) != nil else { return nil }
+        return id
+    }
+}
+
 struct CatalogFailure: Equatable {
     enum Endpoint: String {
         case suggest, game
@@ -373,7 +380,7 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.preloadFeatureFlags = false
         config.sendFeatureFlagEvent = false
         config.setDefaultPersonProperties = false
-        config.personProfiles = .never
+        config.personProfiles = .always
         config.disableGeoIp = true
         config.sessionReplay = false
         config.surveys = false
@@ -433,14 +440,19 @@ private final class PostHogConsentSink: AnalyticsSink {
             }
             properties["$geoip_disable"] = true
             event.properties = properties
-            event.options["process_person_profile"] = false
+            // Profile attribution uses only the SDK's randomly generated
+            // installation UUID. This also prevents a crash captured with
+            // older settings from creating a profile with a non-UUID ID.
+            guard DiagnosticCorrelation.installationID(event.distinctId) != nil else { return nil }
+            event.options["process_person_profile"] = true
             return event
         }
 
         config.logs.serviceName = "game-journal-ios"
         config.logs.environment = "production"
         config.logs.setBeforeSend { record in
-            record.distinctId = nil
+            // These are populated by the SDK. Ledger never identifies a person.
+            record.distinctId = DiagnosticCorrelation.installationID(record.distinctId)
             record.sessionId = nil
             record.screenName = nil
             record.featureFlagKeys = []

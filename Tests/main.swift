@@ -766,3 +766,10 @@ assert(recapContent(recapSession).accessibilitySummary(includesPhoto: false) ==
 assert(recapContent(recapSession).accessibilitySummary(includesPhoto: true) ==
        "\(coWinnerSummary) Session photo included")
 print("PASS: recap reports blank and long scores, zero, one or multiple winners, and photo opt-in")
+
+
+// Correlation keeps the SDK's UUID string unchanged and fails closed.
+let diagnosticID = "d319099d-120d-4add-b370-3db40d1922ab"
+assert(DiagnosticCorrelation.installationID(diagnosticID) == diagnosticID)
+assert(DiagnosticCorrelation.installationID("test@example.invalid") == nil)
+assert(DiagnosticCorrelation.installationID(nil) == nil)

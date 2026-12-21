@@ -50,9 +50,12 @@ struct SettingsView: View {
                 Text("Privacy")
             } footer: {
                 if store.analytics.consent != nil {
-                    Text("Sharing usage and diagnostics is optional. We include whether iCloud Sync is on and whether you’ve ever changed your display name on this device. We exclude journal contents.")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.ink.opacity(0.8))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Sharing usage and diagnostics is optional. We include whether iCloud Sync is on and whether you’ve ever changed your display name on this device. We exclude journal contents.")
+                        Text("A random ID links analytics, errors and logs from this installation, not your name or account.")
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.ink.opacity(0.8))
                 }
             }
         }

@@ -37,6 +37,24 @@ Supported signals:
   silent. The SDK receives a fixed error without search text, URLs, response
   bodies, catalog IDs or journal data.
 
+
+## Diagnostic links
+
+When usage analytics is on, PostHog creates a pseudonymous person profile
+under the SDK-generated installation UUID. SDK log records carry the same ID
+as analytics and exceptions, enabling installation lookup and the person
+profile’s Logs tab. Ledger never calls identify with a name, account, or
+cross-device ID. Default person properties and geographic enrichment remain
+disabled. Existing field redaction still applies. Session IDs are not attached
+to logs or exceptions; neither recording nor replay is enabled by this change.
+Turning off the current analytics switch revokes future uploads.
+
+Before rollout, verify the profile Logs tab and error association in a separate
+PostHog project with a synthetic install. Check that opt-out stops both and
+review App Store privacy disclosures before releasing, including whether
+the installation identifier makes usage data and diagnostics linked to a user
+under Apple’s definitions.
+
 ## iCloud Sync and display-name adoption
 
 Use `feature_adoption` snapshots to measure active installations. The first
@@ -157,12 +175,12 @@ Keep the underlying counts visible when volume is low.
 ## Consent and verification
 
 App-level event properties are allowlisted. The SDK can associate events using
-an anonymous installation identifier after consent; this is not equivalent to
-the old independent UUID for every event. Logs remove their SDK identity
-context. Events opt out of GeoIP enrichment. Source IP is visible in transit;
+a pseudonymous installation identifier after consent; this is not equivalent to
+the old independent UUID for every event. Logs retain only the SDK installation
+ID for correlation; session and screen context stay off. Events opt out of GeoIP enrichment. Source IP is visible in transit;
 keep server-side IP discard enabled. Crash reports contain diagnostic stack
 data; redact exception reason strings and do not pass raw application errors.
-Person profiles are disabled and the app does not identify a user.
+Pseudonymous installation profiles are enabled. Ledger never identifies a named user.
 
 On withdrawal, block the old SDK network generation, cancel its network
 tasks, opt out and close the SDK, then remove the version-pinned event/log
