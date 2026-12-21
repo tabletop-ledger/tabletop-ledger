@@ -28,12 +28,21 @@ final class AnalyticsConsent {
 
     private let defaults: UserDefaults
     private let makeSink: @MainActor (Bool) -> any AnalyticsSink
-    static let replayPreferenceKey = "shareMaskedSessionReplay"
+    static let replayPreferenceKey = "expandedAnalyticsIncludesMaskedReplay"
+    private static let replayOfferPreferenceKey = "expandedAnalyticsReplayOfferShown"
     let offersReplay: Bool
     private(set) var sharesReplay: Bool
     @ObservationIgnored private var sink: (any AnalyticsSink)?
     @ObservationIgnored private var onSharingEnabled: (@MainActor () -> Void)?
     private(set) var choice: Choice
+
+    var shouldOfferReplayUpgrade: Bool {
+        offersReplay && isSharing && !sharesReplay && !defaults.bool(forKey: Self.replayOfferPreferenceKey)
+    }
+
+    func recordReplayUpgradeShown() {
+        defaults.set(true, forKey: Self.replayOfferPreferenceKey)
+    }
 
     var isSharing: Bool { choice == .granted }
 
@@ -64,30 +73,26 @@ final class AnalyticsConsent {
         if isSharing { observe() }
     }
 
-    func setSharing(_ sharing: Bool) {
+    func setSharing(_ sharing: Bool, includeReplay: Bool = false) {
         let next: Choice = sharing ? .granted : .declined
-        guard choice != next else { return }
-        save(next)
-        if sharing {
-            sink = makeSink(sharesReplay)
-            onSharingEnabled?()
-        } else {
-            sharesReplay = false
-            defaults.removeObject(forKey: Self.replayPreferenceKey)
-            let previous = sink
-            sink = nil
-            previous?.stopAndDiscard()
-        }
-    }
-
-    func setReplaySharing(_ enabled: Bool) {
-        guard offersReplay, isSharing, sharesReplay != enabled else { return }
+        let nextReplay = sharing && offersReplay && includeReplay
+        if choice == next && (!nextReplay || sharesReplay) { return }
+        let wasSharing = isSharing
         let previous = sink
         sink = nil
         previous?.stopAndDiscard()
-        defaults.set(enabled, forKey: Self.replayPreferenceKey)
-        sharesReplay = enabled
-        sink = makeSink(enabled)
+        if nextReplay {
+            defaults.set(true, forKey: Self.replayPreferenceKey)
+            recordReplayUpgradeShown()
+        } else {
+            defaults.removeObject(forKey: Self.replayPreferenceKey)
+        }
+        sharesReplay = nextReplay
+        save(next)
+        if sharing {
+            sink = makeSink(nextReplay)
+            if !wasSharing { onSharingEnabled?() }
+        }
     }
 
     func capture(_ event: ProductEvent) {

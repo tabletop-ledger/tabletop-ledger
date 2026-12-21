@@ -261,10 +261,11 @@ links, record IDs or recipient identifiers accompany the categories above.
 
 ## Masked session replay (not enabled in shipping builds)
 
-Usage analytics consent never permits replay. In a validation build, replay is
-a separate, default-off setting under Settings → Privacy, available only while
-usage analytics is on. Disabling either switch closes and revokes the current
-SDK connection and discards queued data; already received recordings are not
+An earlier analytics opt-in never grants replay. In a validation build, the
+single analytics setting can grant replay only after its disclosure is accepted.
+Existing opted-in users see a one-time offer and can keep their existing
+analytics without replay. Turning analytics off closes and revokes the SDK
+connection and discards queued data; already received recordings are not
 automatically deleted. Replay keeps SDK text, image, and system-view masking
 enabled and disables replay network telemetry.
 

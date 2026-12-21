@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var name = ""
     @State private var renaming = false
     @State private var error: String?
+    @State private var confirmExpandedAnalytics = false
 
     var body: some View {
         List {
@@ -41,14 +42,14 @@ struct SettingsView: View {
 
             Section {
                 if let consent = store.analytics.consent {
-                    Toggle("Share usage analytics", isOn: Binding(get: { consent.isSharing }, set: consent.setSharing))
-                        .accessibilityIdentifier("share-usage-analytics")
-                        .accessibilityHint("Shares app usage and diagnostics to help improve Ledger.")
-                    if consent.offersReplay, consent.isSharing {
-                        Toggle("Share masked session replay",
-                               isOn: Binding(get: { consent.sharesReplay }, set: consent.setReplaySharing))
-                            .accessibilityIdentifier("share-masked-session-replay")
-                        Text("Optional. Sends masked screen recordings and taps to help improve Ledger. Text, images, system pickers, and network details are excluded.")
+                    Toggle("Share usage analytics", isOn: Binding(get: { consent.isSharing }, set: { on in
+                        if on && consent.offersReplay { confirmExpandedAnalytics = true }
+                        else { consent.setSharing(on) }
+                    }))
+                    .accessibilityIdentifier("share-usage-analytics")
+                    .accessibilityHint("Shares app usage and diagnostics to help improve Ledger.")
+                    if consent.offersReplay && consent.isSharing {
+                        Text(consent.sharesReplay ? "Includes masked session replay." : "Session replay is not included in your current consent.")
                             .font(.footnote)
                     }
                 }
@@ -69,6 +70,12 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .alert("Share analytics including replay?", isPresented: $confirmExpandedAnalytics) {
+            Button("Share analytics") { store.analytics.consent?.setSharing(true, includeReplay: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Shares app usage, diagnostics, masked screen recordings and taps with PostHog. Text, photos, system pickers, network details and console output are excluded.")
+        }
         .alert("Your name", isPresented: $renaming) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

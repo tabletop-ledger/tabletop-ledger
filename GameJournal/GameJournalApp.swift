@@ -344,6 +344,7 @@ struct HistoryView: View {
     @State private var savedSession: JournalStore.SavedSession?
     @State private var splitVisibility = NavigationSplitViewVisibility.automatic
     @State private var analyticsPromptVisible = false
+    @State private var upgradingAnalyticsConsent = false
 
     private var isHistoryRoot: Bool { isSelected && path.isEmpty && editing == nil && selection?.editor == nil }
 
@@ -397,7 +398,9 @@ struct HistoryView: View {
                 openNewSession()
             }
             #endif
-            if ready, store.analytics.consent?.choice == .unprompted {
+            if ready, !analyticsPromptVisible, let consent = store.analytics.consent,
+               consent.choice == .unprompted || consent.shouldOfferReplayUpgrade {
+                upgradingAnalyticsConsent = consent.shouldOfferReplayUpgrade
                 analyticsPromptVisible = true
             }
         }
@@ -405,7 +408,7 @@ struct HistoryView: View {
         // at its natural size over a dimmed, noninteractive History screen.
         .fullScreenCover(isPresented: $analyticsPromptVisible) {
             if let consent = store.analytics.consent {
-                AnalyticsConsentSheet(consent: consent)
+                AnalyticsConsentSheet(consent: consent, isUpgrade: upgradingAnalyticsConsent)
             }
         }
     }

@@ -46,9 +46,9 @@ You can stop future collection by opening **Me → Settings → Privacy** and tu
 ### Optional masked session replay
 
 Session replay is not enabled in shipping builds at present. If it becomes
-available, it will require a separate opt-in under Settings → Privacy in
-addition to usage analytics. PostHog would receive masked screen recordings
+available, the analytics opt-in will disclose replay and require explicit
+permission. An earlier analytics opt-in does not grant replay. PostHog would receive masked screen recordings
 and interaction coordinates to help diagnose usability issues. Text, images,
 system pickers and network telemetry are excluded. You can stop future sharing
-by turning off either setting. Turning it off does not delete recordings
+by turning off Share usage analytics in Settings → Privacy. Turning it off does not delete recordings
 already received.

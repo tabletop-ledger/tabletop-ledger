@@ -648,20 +648,30 @@ struct StoreTests {
             return sink
         }
         let replayConsent = AnalyticsConsent(defaults: replayDefaults, offersReplay: true, makeSink: makeReplaySink)
-        try check(replayModes == [false] && !replayConsent.sharesReplay, "Analytics consent does not grant replay")
-        replayConsent.setReplaySharing(true)
-        try check(replayConsent.sharesReplay && replayModes == [false, true], "Explicit consent starts replay")
-        replayConsent.setReplaySharing(false)
-        try check(!replayConsent.sharesReplay && replayModes == [false, true, false],
-                  "Replay withdrawal restarts analytics without replay")
-        replayConsent.setReplaySharing(true)
-        replayConsent.setSharing(false)
-        replayConsent.setSharing(true)
-        try check(replayModes == [false, true, false, true, false],
-                  "Withdrawing analytics clears replay consent before re-enabling")
-        replayDefaults.set(true, forKey: AnalyticsConsent.replayPreferenceKey)
+        try check(replayModes == [false] && !replayConsent.sharesReplay && replayConsent.shouldOfferReplayUpgrade,
+                  "Existing analytics consent does not grant replay")
+        replayConsent.recordReplayUpgradeShown()
+        let skipped = AnalyticsConsent(defaults: replayDefaults, offersReplay: true, makeSink: makeReplaySink)
+        try check(skipped.isSharing && !skipped.sharesReplay && !skipped.shouldOfferReplayUpgrade,
+                  "Skipping the one-time offer preserves analytics without replay")
+        skipped.setSharing(true, includeReplay: true)
+        try check(skipped.sharesReplay && replayModes == [false, false, true],
+                  "Explicit expanded consent starts replay")
+        let reopened = AnalyticsConsent(defaults: replayDefaults, offersReplay: true, makeSink: makeReplaySink)
+        try check(reopened.sharesReplay, "Expanded consent survives relaunch")
+        reopened.capture(.playAgainUsed)
+        let expandedSink = replaySinks.last
+        reopened.setSharing(false)
+        try check(!reopened.isSharing && !reopened.sharesReplay, "One switch revokes both")
+        try check(expandedSink?.stops == 1 && expandedSink?.events.isEmpty == true,
+                  "Turning off analytics stops and discards the replay-enabled sink")
+        reopened.setSharing(true)
+        try check(!reopened.sharesReplay, "Granting basic analytics alone after withdrawal cannot restore replay")
+        reopened.setSharing(false)
+        reopened.setSharing(true, includeReplay: true)
+        try check(reopened.sharesReplay, "Regranting requires explicit expanded consent")
         let locked = AnalyticsConsent(defaults: replayDefaults, offersReplay: false, makeSink: makeReplaySink)
-        locked.setReplaySharing(true)
+        locked.setSharing(true, includeReplay: true)
         try check(!locked.sharesReplay && replayModes.last == false,
                   "A release without the validation gate can never enable replay")
 

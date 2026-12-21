@@ -91,6 +91,7 @@ struct ProfileView: View {
 struct AnalyticsConsentSheet: View {
     @Environment(\.dismiss) private var dismiss
     let consent: AnalyticsConsent
+    var isUpgrade = false
     @State private var promptHeight: CGFloat?
 
     var body: some View {
@@ -98,7 +99,7 @@ struct AnalyticsConsentSheet: View {
             Button {
                 choose(false)
             } label: {
-                Text("Skip for now")
+                Text(isUpgrade ? "Keep current analytics" : "Skip for now")
                     .font(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .foregroundStyle(Theme.forest)
@@ -112,7 +113,7 @@ struct AnalyticsConsentSheet: View {
             .padding(.horizontal, 16)
 
             ScrollView {
-                AnalyticsConsentPrompt { choose(true) }
+                AnalyticsConsentPrompt(includesReplay: consent.offersReplay) { choose(true) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { promptHeight = $0 }
             }
             .frame(maxHeight: promptHeight)
@@ -127,18 +128,20 @@ struct AnalyticsConsentSheet: View {
         .presentationDragIndicator(.hidden)
         .interactiveDismissDisabled()
         .onAppear {
-            _ = consent.recordPromptShown()
+            if isUpgrade { consent.recordReplayUpgradeShown() }
+            else { _ = consent.recordPromptShown() }
         }
     }
 
     private func choose(_ sharing: Bool) {
-        consent.setSharing(sharing)
+        if sharing || !isUpgrade { consent.setSharing(sharing, includeReplay: consent.offersReplay) }
         dismiss()
     }
 }
 
 struct AnalyticsConsentPrompt: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    var includesReplay = false
     let share: () -> Void
 
     var body: some View {
@@ -155,6 +158,10 @@ struct AnalyticsConsentPrompt: View {
                        "Screens you visit, actions you take, whether iCloud Sync is on and whether you’ve ever changed your display name on this device.")
             disclosure("Diagnostics", icon: "waveform.path.ecg",
                        "Crash reports, errors and limited logs with app and device details.")
+            if includesReplay {
+                disclosure("Masked session replay", icon: "record.circle",
+                           "Masked screen recordings and taps. Text, photos, system pickers, network details and console output are excluded.")
+            }
             Divider()
             disclosure("Excluded from analytics", icon: "book.closed",
                        "We don’t send journal contents like player names, scores, notes or photos.")
@@ -163,7 +170,7 @@ struct AnalyticsConsentPrompt: View {
                 .font(.body.weight(.semibold))
 
             Button(action: share) {
-                Text("Share analytics")
+                Text(includesReplay ? "Share analytics including replay" : "Share analytics")
                     .modifier(PrimaryButton())
             }
             .buttonStyle(.plain)
