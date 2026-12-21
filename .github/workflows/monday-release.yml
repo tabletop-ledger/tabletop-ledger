@@ -85,6 +85,7 @@ jobs:
           NOMAC_XCCONFIG: ${{ steps.signing.outputs.xcconfig }}
           NOMAC_EXPORT_OPTIONS: ${{ steps.signing.outputs.export-options }}
           NOMAC_TEAM_ID: ${{ steps.signing.outputs.team-id }}
+          POSTHOG_UPLOAD_DSYM: ${{ vars.LEDGER_POSTHOG_DSYM_UPLOAD }}
         run: python3 -B "$GITHUB_WORKSPACE/scripts/ci/nomac_candidate.py" archive
       - name: Send to TestFlight with NoMac
         id: send
@@ -111,6 +112,24 @@ jobs:
           path: ${{ runner.temp }}/testflight-intent.json
           if-no-files-found: error
           retention-days: 90
+
+      - name: Set up PostHog CLI for production symbols
+        id: posthog
+        if: steps.acknowledge.outcome == 'success' && steps.archive.outputs.dsym-stage != ''
+        continue-on-error: true
+        uses: PostHog/setup-hog@e31a1c5c2685a85f04962b72063ac704c4f65948 # v1
+        with:
+          version: "1.3.4"
+          sha256: |
+            5d8d6d86d5345b71a4cb1ed2ce93bcf2d65554f1aceeb18824f4fc81a842ff72
+            c2237f300b58ecd2f5d52a562e0004de081d8e477feb75fca50a415b310b50a7
+      - name: Upload matching production app dSYM to PostHog
+        if: steps.posthog.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          DSYM_STAGE: ${{ steps.archive.outputs.dsym-stage }}
+        run: python3 -B scripts/ci/posthog_symbols.py "$DSYM_STAGE"
 
   confirm:
     needs: candidate

@@ -158,6 +158,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
             "NOMAC_XCCONFIG": "${{ steps.signing.outputs.xcconfig }}",
             "NOMAC_EXPORT_OPTIONS": "${{ steps.signing.outputs.export-options }}",
             "NOMAC_TEAM_ID": "${{ steps.signing.outputs.team-id }}",
+            "POSTHOG_UPLOAD_DSYM": "${{ vars.LEDGER_POSTHOG_DSYM_UPLOAD }}",
         })
         self.assertEqual(ids["send"]["with"], {"ipa": "${{ steps.archive.outputs.ipa }}", "wait": "sent"})
         self.assertIn("steps.send.outcome == 'success'", ids["acknowledge"]["if"])

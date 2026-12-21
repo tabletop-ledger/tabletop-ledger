@@ -121,3 +121,26 @@ For each run, compare the NoMac send and Linux summary with **App Store Connect 
 If the wait times out, check Apple's processing status and email, then rerun confirmation. Resolve missing export compliance in App Store Connect before retrying. A rejected build leaves the previous checkpoint available.
 
 The local fixture suite uses synthetic records and mocked Apple and GitHub responses. Run `python3 -B -m unittest discover -s Tests -p 'test_*.py' -v` to check the catalog rollout, fingerprinting, daily batching, weekly reservations and retries, NoMac workflow permissions and action interfaces, archive and receipt validation, draft creation, build selection, and internal group access. It cannot verify account permissions, managed signing or live delivery.
+
+## PostHog release symbols
+
+The signed production TestFlight and Monday candidate jobs can send the app's
+matching dSYM to PostHog after NoMac acknowledges the IPA. The job compares the
+Mach-O UUIDs with the actual exported IPA first and uploads only the app dSYM,
+not the IPA, archive, source, or dependencies. No upload runs on Preview, PRs,
+or local builds. A PostHog failure is reported in Actions but doesn't block
+Apple delivery. This does not backfill symbols for an existing build.
+
+One-time setup for PostHog project 812482:
+
+1. In a checkout of this repository, use `hog auth login` and run
+   `hog ci setup --scope error_tracking:write`. An organization admin must
+   approve the workload identity in PostHog. Scope trust to this repository,
+   main, the `testflight-production` environment, and the two production
+   workflows wherever the trust policy supports those restrictions.
+2. After approval, set the GitHub Actions environment variable
+   `LEDGER_POSTHOG_DSYM_UPLOAD=true` on `testflight-production`. Do not add
+   `HOG_PERSONAL_API_KEY`: the job already has short-lived GitHub OIDC
+   credentials, and a personal key would take precedence.
+3. On the next production archive, check the upload step and confirm the build's
+   matching UUID is present in [PostHog Symbol Sets](https://us.posthog.com/project/812482/error_tracking/configuration#selectedSetting=error-tracking-symbol-sets).
