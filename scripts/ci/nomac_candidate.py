@@ -11,6 +11,7 @@ import tempfile
 import zipfile
 
 import production_catalog as catalog
+import posthog_symbols
 from app_signing import temporary_app_settings
 from testflight import (INTENT, output, report, require_delivery_runner, run_archive_command,
                         validate_candidate, validate_daily, verify_app, verify_archive)
@@ -97,6 +98,8 @@ def archive(intent, scratch):
     archive_path = scratch / "GameJournal.xcarchive"
     config = intent["configuration"]
     settings = managed_settings(intent, team)
+    if os.environ.get("POSTHOG_UPLOAD_DSYM") == "true":
+        settings["DEBUG_INFORMATION_FORMAT"] = "dwarf-with-dsym"
     resource = catalog.prepare_archive(intent, settings, scratch)
     with temporary_app_settings(Path.cwd(), config, settings, resource=resource):
         run_archive_command([
@@ -142,7 +145,15 @@ def main():
     if sys.argv[1:] == ["archive"]:
         with tempfile.TemporaryDirectory(prefix="production-", dir=runner) as scratch:
             ipa = archive(intent, Path(scratch))
-            output(ipa=ipa.replace(runner / "GameJournal.ipa"))
+            fields = {"ipa": ipa.replace(runner / "GameJournal.ipa")}
+            if os.environ.get("POSTHOG_UPLOAD_DSYM") == "true":
+                try:
+                    fields["dsym-stage"] = posthog_symbols.stage(
+                        Path(scratch) / "GameJournal.xcarchive", fields["ipa"], runner,
+                    )
+                except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile):
+                    print("::warning::A matching production app dSYM could not be staged for PostHog.")
+            output(**fields)
     elif sys.argv[1:] == ["acknowledge"]:
         acknowledge(intent)
     else:
