@@ -760,8 +760,9 @@ struct StoreTests {
 
         for event in usage { analytics.capture(event) }
         try check(Array(sink.events.suffix(usage.count)) == usage, "Consented actions reach the synthetic sink")
-        consent.setSharing(false)
-        consent.setSharing(false)
+        consent.sharingPreference = false
+        consent.sharingPreference = false
+        try check(!consent.sharingPreference, "Settings binding reflects withdrawal")
         for event in usage { analytics.capture(event) }
         try store.save(session.playAgainDraft(), players: [], gameName: .manual(.resultsShown))
         analytics.capture(.playAgainUsed)
@@ -778,7 +779,8 @@ struct StoreTests {
         relaunch.capture(.playAgainUsed)
         try check(relaunch.choice == .declined && !relaunch.isSharing && !relaunch.recordPromptShown() && sinks.count == 1,
                   "Withdrawal persists, suppresses the prompt and prevents startup on relaunch")
-        relaunch.setSharing(true)
+        relaunch.sharingPreference = true
+        try check(relaunch.sharingPreference, "Settings binding reflects a renewed grant")
         try check(sinks.count == 2 && sinks[1].events.isEmpty && sinks[1].writeFailures.isEmpty,
                   "Re-enabling starts a fresh sink without withdrawn captures")
         let returnWhileSharing = try reopen(legacySuite)

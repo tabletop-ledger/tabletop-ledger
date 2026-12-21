@@ -34,6 +34,11 @@ final class AnalyticsConsent {
 
     var isSharing: Bool { choice == .granted }
 
+    var sharingPreference: Bool {
+        get { isSharing }
+        set { setSharing(newValue) }
+    }
+
     init(defaults: UserDefaults, makeSink: @escaping @MainActor () -> any AnalyticsSink) {
         self.defaults = defaults
         self.makeSink = makeSink

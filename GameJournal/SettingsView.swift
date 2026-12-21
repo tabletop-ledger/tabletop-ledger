@@ -41,7 +41,9 @@ struct SettingsView: View {
 
             Section {
                 if let consent = store.analytics.consent {
-                    Toggle("Share usage analytics", isOn: Binding(get: { consent.isSharing }, set: consent.setSharing))
+                    @Bindable var editableConsent = consent
+                    Toggle("Share usage analytics", isOn: $editableConsent.sharingPreference)
+                        .toggleStyle(SettingsRowSwitchStyle())
                         .accessibilityIdentifier("share-usage-analytics")
                         .accessibilityHint("Shares app usage and diagnostics to help improve Ledger.")
                 }
@@ -84,6 +86,32 @@ struct SettingsView: View {
             try store.renameMe(clean)
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Keep the native switch appearance but give the settings row one explicit
+/// action. The decorative switch cannot intercept or duplicate a row tap.
+private struct SettingsRowSwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack {
+                configuration.label
+                Spacer()
+                Toggle(isOn: configuration.$isOn) { EmptyView() }
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
         }
     }
 }
