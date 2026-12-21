@@ -53,6 +53,9 @@ struct SettingsView: View {
                     Text("Sharing usage and diagnostics is optional. We include whether iCloud Sync is on and whether you’ve ever changed your display name on this device. We exclude journal contents.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.ink.opacity(0.8))
+                    Text("If your consent includes masked replay, anonymous install and session IDs link diagnostics to recordings.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.ink.opacity(0.8))
                 }
             }
         }

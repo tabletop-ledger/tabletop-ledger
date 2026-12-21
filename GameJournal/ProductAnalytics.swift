@@ -1,5 +1,12 @@
 import Foundation
 
+enum DiagnosticCorrelation {
+    static func identifier(_ value: Any?, enabled: Bool) -> String? {
+        guard enabled, let id = value as? String, UUID(uuidString: id) != nil else { return nil }
+        return id
+    }
+}
+
 struct CatalogFailure: Equatable {
     enum Endpoint: String {
         case suggest, game
@@ -378,6 +385,9 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.sessionReplay = false
         config.surveys = false
         config.errorTrackingConfig.autoCapture = true
+        // True only when the validated build AND the refreshed analytics consent
+        // enable replay. Do not attach additional IDs under the previous consent.
+        let diagnosticLinksEnabled = config.sessionReplay
         config.setBeforeSend { (event: PostHogEvent) -> PostHogEvent? in
             let issuedEvents: Set<String> = [
                 FeatureAdoption.eventName, "Application Installed", "Application Updated", "Application Opened",
@@ -413,6 +423,10 @@ private final class PostHogConsentSink: AnalyticsSink {
                 properties["sync_step"] = step
             }
             if event.event == "$exception" {
+                // Keep the SDK's captured ID, including crash-time context. Never
+                // replace a missing old ID with the new launch's session.
+                properties["$session_id"] = DiagnosticCorrelation.identifier(
+                    event.properties["$session_id"], enabled: diagnosticLinksEnabled)
                 properties.merge(CatalogFailure.sanitizedProperties(event.properties)) { _, validated in validated }
             }
             if let exceptions = properties["$exception_list"] as? [[String: Any]] {
@@ -440,8 +454,9 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.logs.serviceName = "game-journal-ios"
         config.logs.environment = "production"
         config.logs.setBeforeSend { record in
-            record.distinctId = nil
-            record.sessionId = nil
+            // These are populated by the SDK. Ledger never identifies a person.
+            record.distinctId = DiagnosticCorrelation.identifier(record.distinctId, enabled: diagnosticLinksEnabled)
+            record.sessionId = DiagnosticCorrelation.identifier(record.sessionId, enabled: diagnosticLinksEnabled)
             record.screenName = nil
             record.featureFlagKeys = []
             return record

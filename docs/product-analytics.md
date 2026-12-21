@@ -37,6 +37,24 @@ Supported signals:
   silent. The SDK receives a fixed error without search text, URLs, response
   bodies, catalog IDs or journal data.
 
+
+## Diagnostic links
+
+When replay is explicitly accepted and available in the build, errors carry
+the SDK's short-lived session ID and PostHog log records carry the SDK's
+anonymous installation ID and session ID. This lets maintainers connect a
+diagnostic to a recording if one exists or group entries from the same install.
+Missing IDs are not fabricated; an older crash with no stored session might
+have no recording link. These are pseudonymous identifiers, not named profiles.
+Person profiles stay disabled; PostHog's person page is not promised.
+Previous analytics consent alone does not permit these additional links.
+
+The pinned SDK emits `posthogDistinctId` and `sessionId` on OTLP logs and
+preserves crash-time event context when present. Before rollout, use a separate
+test project to verify a synthetic log, nonfatal error, and relaunch after a
+synthetic crash point to the right recording, and that all new link fields stay
+off when the updated analytics disclosure has not been accepted.
+
 ## iCloud Sync and display-name adoption
 
 Use `feature_adoption` snapshots to measure active installations. The first

@@ -149,6 +149,7 @@ struct AnalyticsConsentPrompt: View {
                     .foregroundStyle(Theme.forest)
                     .accessibilityAddTraits(.isHeader)
                 Text("Sharing is optional and helps improve Ledger. Change your choice anytime in Settings.")
+                Text("If your consent includes masked replay, anonymous install and session IDs link diagnostics to recordings.")
             }
 
             disclosure("App usage", icon: "square.grid.2x2.fill",
