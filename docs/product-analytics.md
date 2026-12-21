@@ -278,3 +278,17 @@ and confirm snapshots stop after either opt-out, including after relaunch.
 Confirm receipt in the dashboard and update App Store privacy disclosures before
 release. Do not use a real journal or enable recording in the production project
 for this validation.
+
+The gate reads the actual processed Release `GameJournal/Info.plist`. For the
+local synthetic-device build, add
+`<key>LedgerMaskedReplayValidated</key><true/>` to the top-level dictionary
+and locally substitute the separate test-project ingestion token in
+`PostHogConsentSink.projectToken`. Archive and install that isolated Release
+build only on the test iPhone; do not commit either validation-only edit.
+Before rollout, if the audit passes, make a separate release PR adding that
+Boolean key to `GameJournal/Info.plist` while retaining the production token.
+Verify the final archive's effective key with
+`/usr/libexec/PlistBuddy -c 'Print :LedgerMaskedReplayValidated' <app>/Info.plist`.
+The pinned SDK discovers SwiftUI text/image layers via native class and layer
+heuristics; source inspection alone does not guarantee there are no gaps.
+Console capture in replay is explicitly disabled as well.

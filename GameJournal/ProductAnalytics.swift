@@ -382,6 +382,7 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.sessionReplayConfig.maskAllImages = true
         config.sessionReplayConfig.maskAllSandboxedViews = true
         config.sessionReplayConfig.captureNetworkTelemetry = false
+        config.sessionReplayConfig.captureLogs = false
         config.surveys = false
         config.errorTrackingConfig.autoCapture = true
         config.setBeforeSend { (event: PostHogEvent) -> PostHogEvent? in
