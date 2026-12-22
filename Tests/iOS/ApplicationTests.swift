@@ -3359,6 +3359,21 @@ final class ApplicationTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    func testDetailSelectionTracksAutomaticAndDeliberateRoutes() {
+        let selection = SessionSelection()
+        let first = SessionRoute.session(UUID())
+        let saved = SessionRoute.session(UUID())
+        selection.reconcile(with: [first])
+        XCTAssertEqual(selection.entry, .unknown)
+        selection.open(saved, entry: .afterSave)
+        selection.reconcile(with: [saved, first])
+        XCTAssertEqual(selection.entry, .afterSave)
+        selection.open(first)
+        XCTAssertEqual(selection.entry, .history)
+        selection.reconcile(with: [saved])
+        XCTAssertEqual(selection.entry, .unknown)
+    }
+
     func testPostHogSDKEventMappingKeepsTheProductionEventNames() {
         let saved = ProductEvent.sessionCreated(source: .playAgain, scoreMode: .breakdown,
                                                 gameName: .playAgain, catalogLinked: true).sdkCapture

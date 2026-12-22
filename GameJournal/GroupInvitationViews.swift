@@ -1237,9 +1237,11 @@ private struct InvitationDelivery: View {
                 }
                 // Distribute only the already-addressed URL.
                 let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                var completion = ShareCompletion()
                 controller.completionWithItemsHandler = { [id = guest.id] activity, completed, _, error in
+                    completion.finish(.invitation, sessionID: sessionID, completed: completed && activity != nil,
+                                      error: error, analytics: journal.analytics)
                     guard let activity, completed, error == nil else { return }
-                    journal.analytics.capture(.inviteShareCompleted)
                     linkActions[id] = activity == .copyToPasteboard ? .copied : .shared
                 }
                 #if DEBUG && targetEnvironment(simulator)

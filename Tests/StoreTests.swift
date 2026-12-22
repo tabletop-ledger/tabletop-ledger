@@ -18,6 +18,101 @@ struct StoreTests {
     }
 
     @MainActor
+    static func engagementSignals(_ root: URL) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: -7 * 3600)!
+        let midnight = calendar.date(from: DateComponents(year: 2026, month: 1, day: 2))!
+        for (seconds, expected) in [(-86401, GameRecency.older), (-1, .yesterday), (0, .today),
+                                    (86399, .today), (86400, .future)] {
+            try check(GameRecency(date: midnight.addingTimeInterval(Double(seconds)), now: midnight,
+                                  calendar: calendar) == expected, "Local midnight boundaries")
+        }
+        for entry in DetailEntry.allCases {
+            var detail = DetailUsage()
+            let event = detail.appear(entry)?.sdkCapture
+            try check(event?.name == "session_opened" && detail.appear(entry) == nil, "One open per presentation")
+            let clean = ProductEvent.sanitized("session_opened", event!.properties, channel: .unknown)
+            try check(clean?["entry_point"] as? String == entry.rawValue, "Preserve bounded route")
+        }
+        let dirty = ["entry_point": "Synthetic game", "game_date_recency": "2026", "has_photo": "secret",
+                     "first_save_context": "private", "session_id": "private", "distribution_channel": "app_store"]
+        for name in ["session_opened", "session_created", "Application Installed", "Application Opened",
+                     "Application Updated", "Application Backgrounded", "first_session_share", "private_invite_share_completed"] {
+            let clean = ProductEvent.sanitized(name, dirty, channel: DistributionChannel(receiptName: "other"))
+            try check(clean?.count == 2 && clean?["distribution_channel"] as? String == "unknown",
+                      "Untrusted properties dropped for \(name)")
+        }
+        try check(DistributionChannel(receiptName: nil) == .unknown &&
+                  DistributionChannel(receiptName: "sandboxReceipt") == .testFlight &&
+                  DistributionChannel(receiptName: "receipt") == .appStore, "Recognized channels only")
+
+        let suite = "SyntheticSignals-\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sink = BufferedAnalyticsSink()
+        func reopen() -> AnalyticsConsent { AnalyticsConsent(defaults: UserDefaults(suiteName: suite)!) { sink } }
+        let consent = reopen()
+        consent.capture(.inviteAcceptance(.inbox, nil))
+        consent.setSharing(true)
+        consent.capture(.inviteAcceptance(.inbox, .offline))
+        consent.capture(.inviteAcceptance(.inviteLink, nil))
+        let analytics = ProductAnalytics(consent: reopen())
+        let store = JournalStore(url: root.appendingPathComponent("signals.json"), analytics: analytics)
+        var game = GameSession(game: "Synthetic", date: Date(timeIntervalSince1970: 0), photos: [SessionPhoto(data: Data([1]))])
+        try store.save(game, players: [])
+        func payload() -> [String: Any] {
+            let mapped = sink.events.last!.sdkCapture
+            return ProductEvent.sanitized(mapped.name, mapped.properties, channel: .testFlight) ?? [:]
+        }
+        let first = payload()
+        try check(first["has_photo"] as? Bool == true && first["game_date_recency"] as? String == "older" &&
+                  first["first_save_context"] as? String == "invite_accepted_before_first_save" &&
+                  first["source"] as? String == "manual" && first["distribution_channel"] as? String == "testflight",
+                  "Persisted photo and earlier explicit acceptance")
+        game.photos = []
+        try store.save(game, players: [])
+        try check(payload()["has_photo"] as? Bool == true, "Editing does not issue another creation")
+        analytics.capture(.inviteAcceptance(.inbox, nil))
+        var next = game.playAgainDraft()
+        next.photos = [SessionPhoto(data: Data([2]))]
+        next.photos.removeAll()
+        try store.save(next, players: [], creationSource: .playAgain)
+        try check(payload()["first_save_context"] == nil && payload()["has_photo"] as? Bool == false &&
+                  payload()["source"] as? String == "play_again", "No repeat attribution or removed photo")
+
+        func finish(_ route: ShareCompletion.Route, _ id: UUID, completed: Bool = true, error: Error? = nil) {
+            var action = ShareCompletion()
+            let reopened = ProductAnalytics(consent: reopen())
+            action.finish(route, sessionID: id, completed: completed, error: error, analytics: reopened)
+            action.finish(route, sessionID: id, completed: true, error: nil, analytics: reopened)
+        }
+        let count = sink.events.count
+        finish(.recap, game.id, completed: false)
+        finish(.invitation, game.id, error: CocoaError(.fileWriteUnknown))
+        try check(sink.events.count == count, "Cancelled and failed shares consume nothing")
+        finish(.invitation, game.id)
+        finish(.recap, game.id)
+        finish(.invitation, game.id)
+        finish(.recap, UUID())
+        try check(Array(sink.events.dropFirst(count)) == [.inviteShareCompleted, .firstSessionShare,
+                  .recapShareCompleted, .inviteShareCompleted, .recapShareCompleted], "Cross-route and legacy totals")
+        analytics.consent?.setSharing(false)
+        analytics.consent?.setSharing(true)
+        finish(.recap, next.id)
+        try check(sink.events.last == .recapShareCompleted, "Withdrawal clears eligibility")
+        defaults.removePersistentDomain(forName: suite)
+        let fresh = reopen()
+        fresh.capture(.inviteAcceptance(.inbox, nil))
+        try check(fresh.signals(for: game) == nil, "No pre-consent creation history")
+        fresh.setSharing(true)
+        fresh.capture(.inviteAcceptance(.inviteLink, .offline))
+        try check(fresh.signals(for: game)?.first == .noneObserved, "Pre-consent and failed attempts are excluded")
+        fresh.capture(.inviteAcceptance(.inbox, nil))
+        try check(reopen().signals(for: next)?.first == nil, "Late acceptance cannot reclassify a saver")
+        print("PASS: final engagement payloads, local days, presentation, consent and durable share sequence")
+    }
+
+    @MainActor
     static func main() async throws {
         guard CommandLine.arguments.count == 2 else {
             throw Failure(description: "Supply a scratch directory inside this checkout")
@@ -27,6 +122,7 @@ struct StoreTests {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
+        try engagementSignals(root)
         let removalsURL = root.appendingPathComponent("shared-session-removals.json")
         var removals = SharedSessionRemovals(url: removalsURL)
         try removals.removeFromView("synthetic-viewer-a-share-1")
@@ -724,7 +820,8 @@ struct StoreTests {
         try check(sink.events == [
             adoption(false, renamed: false),
             .playAgainUsed,
-            .sessionCreated(source: .playAgain, scoreMode: .single, gameName: .playAgain, catalogLinked: false)
+            .sessionCreated(source: .playAgain, scoreMode: .single, gameName: .playAgain, catalogLinked: false,
+                            signals: SaveSignals(hasPhoto: false, recency: .today, first: .noneObserved))
         ],
                   "The sink gets one event per action and one creation per successful insert")
         try check(consent.captureSyncFailure(.creatorMissing, step: .listChanges), "Consent enables handled sync errors")

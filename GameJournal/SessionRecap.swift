@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct SessionRecap: Identifiable {
     let id = UUID()
+    let sessionID: UUID
     let content: SessionRecapContent
     let photo: UIImage?
 
@@ -16,6 +17,7 @@ struct SessionRecap: Identifiable {
 
     @MainActor
     init(session: GameSession, store: JournalStore) {
+        sessionID = session.id
         content = SessionRecapContent(session: session, playerName: store.name)
         // A recap has one candidate image and still requires a fresh opt-in to include it.
         // A private list cover does not change the photo offered for export.
@@ -102,7 +104,7 @@ struct SessionRecapSheet: View {
                 Button {
                     PostHogSDK.shared.capture("session_recap_share_tapped", properties: ["includes_photo": preview.includesPhoto])
                     sharePresenter.present(
-                        RecapShareSheet(item: output.item, image: output.image, title: recap.game, analytics: analytics)
+                        RecapShareSheet(item: output.item, image: output.image, title: recap.game, analytics: analytics, sessionID: recap.sessionID)
                             .makeActivityViewController()
                     )
                 } label: {
@@ -206,6 +208,7 @@ struct RecapShareSheet {
     let image: UIImage
     let title: String
     let analytics: ProductAnalytics
+    var sessionID: UUID? = nil
 
     func makeActivityViewController() -> UIActivityViewController {
         let metadata = LPLinkMetadata()
@@ -217,11 +220,9 @@ struct RecapShareSheet {
         }
 
         let controller = UIActivityViewController(activityItemsConfiguration: configuration)
-        var didFinish = false
+        var completion = ShareCompletion()
         controller.completionWithItemsHandler = { _, completed, _, error in
-            guard !didFinish else { return }
-            didFinish = true
-            if completed, error == nil { analytics.capture(.recapShareCompleted) }
+            completion.finish(.recap, sessionID: sessionID, completed: completed, error: error, analytics: analytics)
         }
         return controller
     }

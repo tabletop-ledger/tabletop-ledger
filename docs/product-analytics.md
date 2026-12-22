@@ -275,3 +275,96 @@ The opt-in describes actions and excludes journal contents. Settings describes
 optional usage and diagnostics. Review the updated policy and confirm published
 disclosures before shipping. In an isolated project check that no free text,
 links, record IDs or recipient identifiers accompany the categories above.
+
+## Product Validation and Growth and Engagement verification
+
+Use consented installations, grouped by the existing installation identity.
+A first save here means the first successful local creation observed by this
+instrumentation. It can be later than the user's first game or first app use.
+Keep missing fields from older versions unknown, report their counts separately
+and exclude them from metrics requiring that classification.
+
+- [ ] Check `distribution_channel` on Application Installed, Updated, Opened,
+  Backgrounded and product events. In production-bundle release builds an
+  existing App Store receipt named `receipt` maps to `app_store` and
+  `sandboxReceipt` maps to `testflight`. Missing or unrecognized receipts
+  yield `unknown`. This assumes only store-distributed builds in that bundle.
+  Compare against known distribution cohorts before filtering dashboards.
+  Debug, Simulator and Preview remain excluded. An install event requires
+  SDK observation and cannot estimate all downloads.
+- [ ] Count `session_created` with true `has_photo` over creations with a
+  boolean value. Check a saved photo, then a separate draft with the photo
+  removed before save. Failed writes, edits, sync imports and received recaps
+  contribute zero creations. Split by `game_date_recency` (today, yesterday,
+  older, future, unknown) using local calendar days at persistence. Check a
+  save across midnight. Never infer play dates from logging timestamps.
+- [ ] Count deliberate visits using only `session_opened` with
+  `entry_point=history`. For reach divide distinct visiting installations
+  with a previous creation by active installations with a previous creation
+  in the same reporting population. Check list navigation, Back and reopen,
+  sheet dismissal and redraw. Expect one event per populated presentation.
+  Separate `after_save`, `shared_recap` and `unknown` (including automatic
+  split-view selection and unclassified routes). Keep `received_recap_opened`
+  for existing reporting.
+- [ ] Divide `first_session_share` events by eligible `session_created`
+  events (new instrumentation with recency and photo fields). Use cumulative
+  counts since rollout with matching installation coverage. A share can occur
+  much later than creation, so arbitrary date slices cannot measure conversion
+  of sessions created in that slice. No session join is available. Compare
+  with raw recap and private invite completion totals. Complete an image export,
+  restart, then share invites for two recipients. Expect three raw completions
+  and one first share. Check the reverse order, cancellation and failure.
+  System activity copies count on success. Direct Copy link bypasses the
+  activity and stays excluded. Local defaults hold only pending eligible
+  session keys, removed on first completion or withdrawal. Legacy sessions,
+  received or synced copies and pre-consent saves cannot qualify. Play Again
+  creates a separate eligible record. Deletion, opt-out and lost events may
+  lower observed conversion.
+- [ ] Among creations carrying a known `first_save_context`, divide
+  `invite_accepted_before_first_save` by that plus `no_observed_invite`.
+  Check both manual and play_again sources. Only explicit successful inbox
+  or link acceptance before that save qualifies. Try a failure, preview,
+  automatic reconciliation and acceptance after saving. Later saves omit
+  context. Withdrawal clears pending acceptance and purges queued data.
+  A local first-save flag prevents recounting after re-enabling. These are
+  sequences of observed actions and successful attempts, never evidence
+  of acquisition or delivery.
+
+### Repeat logging cohorts
+
+Use creation event timestamps in UTC, irrespective of selected game date.
+Anchor on the first observed creation (day 0), deduplicate logging days per
+installation and use a separate mature denominator for each row. Require
+data through the end of the final UTC day for calendar windows. Use the
+existing elapsed-time cutoff for the 30-day measure. Exclude truncated
+observation windows even for early successes.
+
+| Measure | Numerator among mature first savers | Required follow-up |
+| --- | --- | --- |
+| Return on days 2–21 | Any distinct logging day with offset 2 through 21 inclusive | Through day 21 |
+| Existing 30-day return | Any later UTC logging day within 30 elapsed days of first save | 30 elapsed days |
+| Third logging day | At least three distinct days including day 0 through day 60 | Through day 60 |
+
+Check synthetic offsets 0, 0, 1, 60 (30-day and third-day only), 0, 21
+(both return measures only), 0, 22 (30-day only), and 0, 2, 61 (both
+returns only). With data ending on day 20 none of these cohorts are mature.
+
+### Example sanitized properties
+
+Synthetic examples after the SDK allowlist, omitting optional SDK metadata.
+
+```json
+{
+  "session_created": {"source":"manual","score_mode":"single","catalog_linked":false,"game_name_source":"manual","catalog_search_outcome":"not_searched","has_photo":true,"game_date_recency":"yesterday","first_save_context":"no_observed_invite","distribution_channel":"app_store","$geoip_disable":true},
+  "session_opened": {"entry_point":"history","distribution_channel":"testflight","$geoip_disable":true},
+  "first_session_share": {"distribution_channel":"unknown","$geoip_disable":true}
+}
+```
+
+### Deferred revenue
+
+Revenue per activated user remains unavailable. For a future 30-day cohort,
+divide verified net proceeds during each installation's first 30 elapsed
+days after activation (first save) by all mature activated installations,
+including non-payers. Require a real revenue source, attribution and refund
+rules before reporting. No purchase collection or paywall is enabled here.
