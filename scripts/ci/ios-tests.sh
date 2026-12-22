@@ -135,7 +135,7 @@ case "$1" in
     ;;
   *)
     xcodebuild "${build_args[@]}" -derivedDataPath build/ci/DerivedData \
-      -resultBundlePath "$report_dir/TestResults.xcresult" test
+      -resultBundlePath "$report_dir/TestResults.xcresult" test || test_status=$?
     ;;
 esac
 # A failed test can still have useful results and coverage. Attempt each
@@ -147,7 +147,7 @@ elif [[ ! -d "$result" ]]; then
   exit "$test_status"
 fi
 export_status=0
-if [[ "$1" == --shard-bundle ]]; then
+if [[ -d "$result" ]]; then
   xcrun xcresulttool get test-results summary --path "$result" > "$report_dir/summary.json" || export_status=$?
   xcrun xcresulttool get test-results tests --path "$result" > "$report_dir/executed-tests.json" || export_status=$?
 fi
