@@ -117,7 +117,7 @@ private struct SettingsRowSwitchStyle: ToggleStyle {
 }
 
 struct PrivacyPolicyLink: View {
-    static let destination = URL(string: "https://tabletop-ledger.github.io/tabletop-ledger/privacy/")!
+    static let destination = URL(string: "https://tabletopledger.com/privacy")!
     var fillsRow = false
 
     var body: some View {
