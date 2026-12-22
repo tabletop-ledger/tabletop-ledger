@@ -1,0 +1,97 @@
+name: Swift static analysis
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
+  schedule:
+    - cron: '27 18 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-static-analysis-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  swiftlint:
+    name: SwiftLint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Lint application Swift sources
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            ghcr.io/realm/swiftlint:0.65.1@sha256:f47e083201e47a136cda5ae847595bfe00226c444ca226fa74fa5dc648a9b057 \
+            lint --config .swiftlint.yml --strict --no-cache --reporter github-actions-logging
+
+  semgrep:
+    name: Semgrep CE
+    # Fork PRs are still linted, but do not request code-scanning write access
+    # for untrusted forks; their queued/main commits are scanned normally.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    env:
+      SEMGREP_IMAGE: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate local Swift security rule fixtures
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e SEMGREP_ENABLE_VERSION_CHECK=0 -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            --entrypoint semgrep "$SEMGREP_IMAGE" \
+            --test --metrics=off --config .semgrep/swift-security.yml .semgrep/swift-security.swift
+      - name: Scan application Swift sources
+        run: |
+          mkdir -p "$RUNNER_TEMP/ledger-semgrep"
+          # Findings fail this job. Keep partial Swift parse warnings visible;
+          # CE does not yet parse every Swift construct (see docs/static-analysis.md).
+          docker run --rm --network none --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp -e SEMGREP_ENABLE_VERSION_CHECK=0 \
+            -v "$GITHUB_WORKSPACE:/src:ro" -w /src \
+            -v "$RUNNER_TEMP/ledger-semgrep:/reports" \
+            --entrypoint semgrep "$SEMGREP_IMAGE" \
+            scan --config .semgrep/swift-security.yml --metrics=off --error \
+            --max-target-bytes 0 --json-output /reports/semgrep.json \
+            --sarif-output /reports/semgrep.sarif GameJournal
+      - name: Show scan coverage and parser warnings
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B scripts/ci/semgrep_report.py "$RUNNER_TEMP/ledger-semgrep/semgrep.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve Semgrep reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: semgrep-swift-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ledger-semgrep/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Check for SARIF report
+        id: sarif
+        if: ${{ !cancelled() }}
+        run: |
+          if test -s "$RUNNER_TEMP/ledger-semgrep/semgrep.sarif"; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload Swift SARIF to GitHub code scanning
+        if: ${{ !cancelled() && steps.sarif.outputs.available == 'true' }}
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: ${{ runner.temp }}/ledger-semgrep/semgrep.sarif
+          category: /semgrep:swift

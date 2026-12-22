@@ -19,7 +19,9 @@
 - **Manual Simulator download:** Actions → PR tests → Run workflow on
   `main` also accepts a same-repository PR number and full head SHA. The
   download appears in run artifacts. Signed iPhone preview is unchanged.
-- **CodeQL:** Continues on GitHub-hosted runners with its supported Xcode.
+- **Static analysis:** SwiftLint and Semgrep CE run on GitHub-hosted Ubuntu.
+  CodeQL continues to scan Actions there, without a Swift extraction build.
+  See [static analysis](../docs/static-analysis.md).
 
 NoMac must be connected to the organization repository and have credit.
 NoMac uses a fresh runner and the full suite enables stock Simulator services.

@@ -1,0 +1,14 @@
+# Keep the initial rule set focused on low-noise correctness. No analyzer rules:
+# those require Xcode compiler logs and cannot run in the Linux lane.
+included:
+  - GameJournal
+only_rules:
+  - duplicate_imports
+  - force_cast
+  - force_try
+  - trailing_newline
+  - unused_closure_parameter
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicated_key_in_dictionary_literal
+  - identical_operands

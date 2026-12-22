@@ -1,0 +1,45 @@
+rules:
+  - id: swift-cleartext-url
+    languages: [swift]
+    severity: ERROR
+    message: Prefer HTTPS for remote endpoints; cleartext HTTP can expose requests or responses.
+    metadata:
+      category: security
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+    patterns:
+      - pattern: 'URL(string: $URL)'
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '^"http://'
+  - id: swift-manual-server-trust
+    languages: [swift]
+    severity: WARNING
+    message: Review custom server trust handling; accepting credentials derived from unvalidated server trust can bypass TLS certificate verification.
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+    pattern-either:
+      - pattern: 'URLCredential(trust: $TRUST)'
+      - pattern: 'SecTrustSetExceptions(...)'
+  - id: swift-insecure-digest
+    languages: [swift]
+    severity: WARNING
+    message: Review use of MD5 or SHA-1; neither is appropriate for security-sensitive integrity or signature checks.
+    metadata:
+      category: security
+      cwe: "CWE-328: Use of Weak Hash"
+    pattern-either:
+      - pattern: 'Insecure.MD5.hash(...)'
+      - pattern: 'Insecure.SHA1.hash(...)'
+      - pattern: 'CC_MD5(...)'
+      - pattern: 'CC_SHA1(...)'
+  - id: swift-keychain-always-accessible
+    languages: [swift]
+    severity: WARNING
+    message: Avoid deprecated always-accessible Keychain values; choose an appropriate unlocked/device-only accessibility policy.
+    metadata:
+      category: security
+      cwe: "CWE-922: Insecure Storage of Sensitive Information"
+    pattern-either:
+      - pattern: kSecAttrAccessibleAlways
+      - pattern: kSecAttrAccessibleAlwaysThisDeviceOnly

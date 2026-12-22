@@ -17,50 +17,17 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - language: actions
-            runner: ubuntu-latest
-            build-mode: none
-          - language: swift
-            runner: macos-26
-            build-mode: manual
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    name: Analyze (actions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # CodeQL 2.27.6 supports this hosted macOS/Xcode combination for Swift
-      # extraction. Keep it independent from the Xcode 27 release toolchain.
-      - name: Select the Swift analysis toolchain
-        if: matrix.language == 'swift'
-        shell: bash
-        run: |
-          developer_dir=/Applications/Xcode_26.6.app/Contents/Developer
-          test -x "$developer_dir/usr/bin/xcodebuild"
-          DEVELOPER_DIR="$developer_dir" xcodebuild -version
-          printf 'DEVELOPER_DIR=%s\n' "$developer_dir" >> "$GITHUB_ENV"
       - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
-          languages: ${{ matrix.language }}
-          build-mode: ${{ matrix.build-mode }}
-      - name: Build the production iOS target for Swift extraction
-        if: matrix.language == 'swift'
-        shell: bash
-        run: |
-          # A scheme build gives the app and SwiftPM resource bundles the same
-          # products directory. A bare -target build used by autobuild did not.
-          xcodebuild -project GameJournal.xcodeproj -scheme GameJournal \
-            -configuration Release -destination 'generic/platform=iOS' \
-            -derivedDataPath "$RUNNER_TEMP/CodeQLDerivedData" \
-            -disableAutomaticPackageResolution \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            COMPILATION_CACHE_ENABLE_CACHING=NO SWIFT_ENABLE_COMPILE_CACHE=NO \
-            SWIFT_USE_INTEGRATED_DRIVER=NO build
+          languages: actions
+          build-mode: none
       - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
-          category: /language:${{ matrix.language }}
+          category: /language:actions
