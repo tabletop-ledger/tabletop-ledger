@@ -9,11 +9,11 @@
   Fork PRs are not sent to the paid runner; a maintainer must use a reviewed
   in-repository branch to run these required checks.
 - **Merge queue:** NoMac runs the complete suite against
-  `merge_group.head_sha` (latest main plus queued changes). The full run
-  builds the app and test bundles once, enumerates enabled XCTest cases, and
-  divides them into three NoMac jobs. Each runs its selection without rebuilding.
-  The required check waits for all three, then unions physical line hits with
-  Foundation coverage and enforces the existing **70%** combined app coverage gate. A missing, failed, or canceled full run cannot satisfy
+  `merge_group.head_sha` (latest main plus queued changes). One NoMac job
+  runs Python and Foundation regressions, builds and executes the complete
+  enabled XCTest scheme on one disposable iPhone simulator, then combines
+  native Foundation and iOS physical source-line coverage to enforce the
+  existing **70%** gate. A missing, failed, or canceled full run cannot satisfy
   the required checks. The queue does not rebuild a separate downloadable
   preview. Keep **Require merge queue** active on the default branch.
 - **Manual Simulator download:** Actions → PR tests → Run workflow on
@@ -56,27 +56,17 @@ records. If you share a personal Simulator device set, use a disposable host or
 hosted CI for the full suite. You can also [compile the app and test bundles
 without launching a simulator](#compilation-without-launching-a-simulator).
 
-Each `ledger-shard-N-attempt-M` artifact keeps the XCTest summary, per-case
-results and durations, phase timings, Xcode version, runtime and validated
-application line hits for that attempt. The gate downloads only the separate
-`ledger-shard-coverage-N` artifacts. A failed shard keeps whatever reports
-Xcode could export and fails the check even if some reports are readable.
-
-For failures (including validation and coverage export errors), download
-`ledger-shard-N-attempt-M-diagnostics` and open `TestResults.xcresult` in
-Xcode. This artifact contains the shard report directory, including the
-raw coverage report when available. To collect it for a passing shard,
-re-run with **Enable debug logging** in GitHub Actions. A canceled job
-or a failure before XCTest starts may have no result bundle. If all shards
-pass but the combined coverage gate fails, inspect the gate log and compact
-shard reports; the gate cannot collect a full bundle from a finished runner.
-Re-run with debug logging if those reports are not enough.
-
+Each `ledger-ios-attempt-N` artifact retains available compact results,
+per-case and phase timings, toolchain metadata, and coverage inputs/reports.
+For failures (including coverage validation), download
+`ledger-ios-attempt-N-diagnostics` and open `TestResults.xcresult` in Xcode.
+To collect a full successful bundle, re-run with **Enable debug logging**.
+A canceled job or failure before XCTest starts may have no result bundle.
 A local repeat run still refuses to reuse
 `build/ci/TestResults.xcresult`; move it aside or set `IOS_TEST_REPORT_DIR` to
 a new directory and point the coverage command there.
 
-### Merge-queue sharding
+### Historical merge-queue sharding (not used by CI)
 
 `Tests/IOSUITestDurations.tsv` seeds the partition with measured XCTest case
 durations, including app-hosted cases. The planner assigns the next longest
@@ -84,7 +74,7 @@ case to the lightest shard; every enabled test still runs. Unknown cases get
 conservative defaults. The iPad cases still run and report their expected skip
 on iPhone; their weights reflect the skip time, not their runtime on iPad.
 
-Refresh the table after substantial suite changes using a successful run from
+For historical comparison, the table can be refreshed using a successful run from
 the **same iPhone queue lane**, with all three compact artifacts from the same
 attempt. This is an offline operation; it does not change CI requirements.
 
@@ -142,7 +132,7 @@ cases with observed durations gives three estimated loads around 14m 29s.
 That is a replay, not a measured critical-path speedup; the next comparable
 queue run should confirm runner time, wall time, and line coverage.
 
-All shards use the same queued commit, Xcode build, Simulator runtime and
+In the former sharded lane, all shards used the same queued commit, Xcode build, Simulator runtime and
 architecture. A missing shard, mismatched build, or unaccounted test fails
 the gate. Rerun all jobs if the shared inputs have expired or the toolchain
 changed between attempts. No signing, push, or TestFlight workflows use the
@@ -642,8 +632,8 @@ move application code out of the source tree or add exclusions to meet the gate.
 The gate prints per-file and aggregate **covered lines / executable lines** and
 the aggregate percentage. It sums line counts, rather than averaging file
 percentages. It passes exactly when `covered * 10 >= total * 7`, so even 69.999%
-fails. The Markdown table appears in the Actions job summary; the JSON, Markdown,
-the two LCOV reports, and `.xcresult` are retained as workflow artifacts for 14 days.
+fails. The Markdown table appears in the Actions job summary; the JSON, Markdown, and two LCOV reports are retained for 14 days. Full
+`.xcresult` is uploaded on failure or debug logging only.
 
 To re-check an existing result bundle:
 
