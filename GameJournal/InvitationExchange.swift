@@ -367,6 +367,7 @@ extension CloudKitSessionSharing: InboxTransport {
     }
 
     func verifyRecap(_ item: ReceivedSession, account: CKRecord.ID) async throws -> ReceivedSession {
+        if item.feed != nil { return try await verifyAutomaticRecap(item, account: account) }
         guard let root = item.rootID, let share = item.shareID,
               Self.receivedID(root: root, share: share, containerID: containerID, account: account) == item.id else {
             throw JournalCloudError.invalidRecord

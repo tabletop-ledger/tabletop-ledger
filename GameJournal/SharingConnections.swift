@@ -233,12 +233,21 @@ extension CloudKitSessionSharing {
                                guestID: guestID)
     }
 
-    @discardableResult
-    func updateConnection(_ expected: OwnerConnection, groupSource: CKRecord.ID?,
-                          in journal: JournalStore, account: CKRecord.ID,
-                          action: SessionSharing.OwnerAction = .manage, recordSuggestion: Bool = false,
-                          approve: Bool? = nil, settling: Bool = false, revision: CKRecord? = nil) async throws
-        -> SessionShareDraft.Nomination {
+    struct VerifiedConnection {
+        let session: GameSession
+        let guest: InvitationGroup.Guest?
+        let root: CKRecord
+        let source: CKRecord
+        let stamp: SessionShareDraft.Source
+        let recap: SharedSessionRecap
+        let invitation: CKShare
+        let markerShare: CKShare?
+    }
+
+    // Both consent changes and new deliveries require a fresh verification of
+    // the exact connection, original private source and accepted participant.
+    func verifiedConnection(_ expected: OwnerConnection, groupSource: CKRecord.ID?,
+                            in journal: JournalStore, account: CKRecord.ID) async throws -> VerifiedConnection {
         try await requireAccount(account)
         let database = container.privateCloudDatabase
         let canonical = rootID(expected.sessionID, account: account)
@@ -249,7 +258,7 @@ extension CloudKitSessionSharing {
         }
         let sourceRecord = try await database.record(for: groupSource ?? originalSource)
         try validateOwner(of: sourceRecord, account: account)
-        var stamp = try source(from: sourceRecord)
+        let stamp = try source(from: sourceRecord)
         let guest = stamp.group?.guests.first { $0.id == expected.guestID }
         let id: CKRecord.ID
         if expected.guestID != nil {
@@ -263,8 +272,8 @@ extension CloudKitSessionSharing {
         }
         let root = try await database.record(for: id)
         try validateOwner(of: root, account: account)
-        var recap = try Self.recap(from: root)
-        var nomination = expected.nomination
+        let recap = try Self.recap(from: root)
+        let nomination = expected.nomination
         guard let originalID = root.share?.recordID,
               guest == nil || guest?.binding?.shareName == originalID.recordName,
               let session = journal.data.sessions.first(where: { $0.id == expected.sessionID }),
@@ -289,8 +298,29 @@ extension CloudKitSessionSharing {
         guard let verified = try ownerConnection(session: session, journal: journal, share: original, recap: recap,
                                                  nomination: nomination, account: account, marker: marker, link: link,
                                                  guestID: guest?.id),
-              verified.resolving(intent, in: scope) == expected,
-              (expected.state == .requested) == (approve != nil),
+              verified.resolving(intent, in: scope) == expected else { throw JournalCloudError.conflict }
+        return VerifiedConnection(session: session, guest: guest, root: root, source: sourceRecord,
+                                  stamp: stamp, recap: recap, invitation: original, markerShare: link)
+    }
+
+    @discardableResult
+    func updateConnection(_ expected: OwnerConnection, groupSource: CKRecord.ID?,
+                          in journal: JournalStore, account: CKRecord.ID,
+                          action: SessionSharing.OwnerAction = .manage, recordSuggestion: Bool = false,
+                          approve: Bool? = nil, settling: Bool = false, revision: CKRecord? = nil) async throws
+        -> SessionShareDraft.Nomination {
+        let verified = try await verifiedConnection(expected, groupSource: groupSource, in: journal, account: account)
+        let database = container.privateCloudDatabase
+        let session = verified.session
+        let guest = verified.guest
+        let root = verified.root
+        let id = root.recordID
+        let sourceRecord = verified.source
+        var stamp = verified.stamp
+        var recap = verified.recap
+        var nomination = expected.nomination
+        let scope = try expected.scope(container: containerID, account: account)
+        guard (expected.state == .requested) == (approve != nil),
               !(settling && approve == true),
               (expected.state != .available && approve != true) || revision != nil else {
             throw JournalCloudError.conflict
@@ -314,42 +344,48 @@ extension CloudKitSessionSharing {
         guard action != .dismissSuggestion else { throw JournalCloudError.conflict }
 
         var deletes: [CKRecord.ID] = []
-        if let request = expected.guestRequest {
-            // An explicit answer acknowledges exactly the reviewed nonce.
-            // Disconnect and crossed offers close it without accepting it.
-            nomination.receipt = scope.receipt(for: request, approved: approve == true)
-        }
-        if let binding = nomination.connection, !settling || expected.declined {
-            // Stop just the connection. Delete the marker atomically with both
-            // pointers so another device cannot revive it from an older stamp.
-            deletes.append(binding.offer.markerID(proposal: nomination.id, zone: id.zoneID))
-            nomination.connection = nil
-        } else if expected.state == .available {
-            let guest = try await container.shareParticipant(forUserRecordID: expected.recipient)
-            guard guest.userIdentity.userRecordID == expected.recipient else { throw JournalCloudError.invalidRecord }
-            guest.permission = .readOnly
-            let token = UUID()
-            let markerID = SharedSessionRecap.ConnectionOffer.markerID(token, proposal: nomination.id, zone: id.zoneID)
-            let marker = CKRecord(recordType: Self.markerType, recordID: markerID)
-            let link = CKShare(rootRecord: marker)
-            link.publicPermission = .none
-            link[CKShare.SystemFieldKey.title] = "Tabletop Ledger connection"
-            link.addParticipant(guest)
-            try await requireAccount(account)
-            let saved = try await modify([marker, link], in: database)
-            guard let record = saved[link.recordID], let url = try Self.privateShare(record).url else {
-                throw JournalCloudError.invalidRecord
+        if case .automatic(let command) = action {
+            nomination.automatic = try await updatedGrant(for: expected, action: command, account: account)
+        } else {
+            if !settling { nomination.automatic = nil }
+            if let request = expected.guestRequest {
+                // An explicit answer acknowledges exactly the reviewed nonce.
+                // Disconnect and crossed offers close it without accepting it.
+                nomination.receipt = scope.receipt(for: request, approved: approve == true)
             }
-            nomination.connection = ConnectionBinding(
-                offer: .init(id: token, url: url), shareName: link.recordID.recordName,
-                accounts: Self.opaqueKey([account.recordName, expected.recipient.recordName, token.uuidString])
-            )
+            if let binding = nomination.connection, !settling || expected.declined {
+                // Stop just the connection. Delete the marker atomically with both
+                // pointers so another device cannot revive it from an older stamp.
+                deletes.append(binding.offer.markerID(proposal: nomination.id, zone: id.zoneID))
+                nomination.connection = nil
+            } else if expected.state == .available {
+                let guest = try await container.shareParticipant(forUserRecordID: expected.recipient)
+                guard guest.userIdentity.userRecordID == expected.recipient else { throw JournalCloudError.invalidRecord }
+                guest.permission = .readOnly
+                let token = UUID()
+                let markerID = SharedSessionRecap.ConnectionOffer.markerID(token, proposal: nomination.id, zone: id.zoneID)
+                let marker = CKRecord(recordType: Self.markerType, recordID: markerID)
+                let link = CKShare(rootRecord: marker)
+                link.publicPermission = .none
+                link[CKShare.SystemFieldKey.title] = "Tabletop Ledger connection"
+                link.addParticipant(guest)
+                try await requireAccount(account)
+                let saved = try await modify([marker, link], in: database)
+                guard let record = saved[link.recordID], let url = try Self.privateShare(record).url else {
+                    throw JournalCloudError.invalidRecord
+                }
+                nomination.connection = ConnectionBinding(
+                    offer: .init(id: token, url: url), shareName: link.recordID.recordName,
+                    accounts: Self.opaqueKey([account.recordName, expected.recipient.recordName, token.uuidString])
+                )
+            }
         }
         if let guest {
             try stamp.group?.setConnection(nomination, for: guest)
         } else {
             stamp.nomination = nomination
         }
+        recap.automaticOffer = nomination.automatic?.offer
         recap.connectionOffer = nomination.connection?.offer
         recap.connectionReceipt = nomination.receipt
         try Self.encode(recap, into: root)

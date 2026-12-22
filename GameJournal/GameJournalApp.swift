@@ -934,6 +934,7 @@ struct SessionDetail: View {
                         }
                         HostPlayerRequests(sessionID: sessionID, requestID: playerRequestID)
                         OwnerSessionSharingRow(session: session) { requestPreview(.invite) }
+                        AutomaticAccess(session: session)
                         if !session.expansions.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Label("Expansions played", systemImage: "square.3.layers.3d.top.filled")

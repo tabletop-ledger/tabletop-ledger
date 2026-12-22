@@ -28,6 +28,7 @@ struct SessionEditor: View {
     @State private var showCamera = false
     @State private var error: String?
     @State private var discard = false
+    @State private var automaticSelection = AutomaticShareSelection()
     @State private var usage = EditorUsage()
 
     private func finishUsage(discarded: Bool) {
@@ -100,8 +101,6 @@ struct SessionEditor: View {
                             .frame(maxWidth: .infinity)
                         }
                         saveSection
-                            .disabled(session.game.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                      session.entries.isEmpty || preparingPhotos)
                             .frame(maxWidth: wide ? 420 : .infinity)
                             .frame(maxWidth: .infinity, alignment: .trailing)
                     }
@@ -170,12 +169,30 @@ struct SessionEditor: View {
         let additions = session.photos.filter { !photoBaseline.ids.contains($0.id) }
         let enabled = sharing?.legacyShares[session.id]?.includesPhotos == true || sharing?.groups[session.id]?.includesPhotos == true
         let unknown = sharing?.isAvailable == true && sharing?.checkedOwned == false
+        let targets = isNewSession ? sharing?.automaticTargets(in: session) ?? [] : []
+        let selected = automaticSelection.selected(targets)
+        let existing = sharing?.deliveries(for: session.id) ?? []
         let warn = !isNewSession && !additions.isEmpty && (enabled || unknown)
         return VStack(spacing: 12) {
             if warn { NewSharedPhotosNotice(photos: additions, confirmed: enabled) }
-            Button { save() } label: {
+            if isNewSession && sharing?.needsExplicitInvitation(in: session) == true {
+                Label("Some sharing permissions couldn’t be verified. Use Invite to session after saving for anyone not listed.",
+                      systemImage: "lock").font(.subheadline).foregroundStyle(Theme.forest)
+            }
+            if !targets.isEmpty {
+                InlineRecipients(targets: targets, selection: $automaticSelection)
+            } else if !existing.isEmpty {
+                let names = existing.map { store.playerLabel($0.target.playerID) }.formatted()
+                Label("Edits update the read-only recap for \(names). Remove access from the saved game to stop updates.",
+                      systemImage: "arrow.triangle.2.circlepath").font(.subheadline).foregroundStyle(Theme.forest)
+            }
+            Button { save(sharingWith: selected) } label: {
                 Group {
-                    if warn && enabled {
+                    if selected.count == 1 {
+                        Text("Save & share with 1 player")
+                    } else if !selected.isEmpty {
+                        Text("Save & share with \(selected.count) players")
+                    } else if warn && enabled {
                         if additions.count == 1 { Text("Save and share 1 new photo") }
                         else { Text("Save and share \(additions.count) new photos") }
                     } else {
@@ -184,6 +201,8 @@ struct SessionEditor: View {
                 }
                 .modifier(PrimaryButton())
             }
+            .disabled(session.game.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                      session.entries.isEmpty || preparingPhotos)
         }
     }
 
@@ -683,7 +702,7 @@ struct SessionEditor: View {
         return false
     }
 
-    private func save() {
+    private func save(sharingWith targets: [AutomaticTarget]) {
         usage.stage = .review
         guard !preparingPhotos else { return }
         session.game = session.game.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -710,6 +729,7 @@ struct SessionEditor: View {
             ])
             titleSearch.cancel()
             expansionLookup.cancel()
+            if !isEdit && !targets.isEmpty { sharing?.shareSavedSession(saved.id, with: targets) }
             finishUsage(discarded: false)
             onSave(saved)
             dismiss()

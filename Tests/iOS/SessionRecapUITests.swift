@@ -497,6 +497,172 @@ final class SessionRecapUITests: XCTestCase {
         return app
     }
 
+    private func launchAutomatic(_ mode: String, large: Bool = false) throws -> XCUIApplication {
+        let roster = [Player(name: "Sage Reed", isMe: true), Player(name: "Kai Rowan"),
+                      Player(name: "Finley Park"), Player(name: "Eden Cole"), Player(name: "Alex Grove")]
+        let session = GameSession(game: "Oak Island", date: .now, entries: roster.map { Entry(playerID: $0.id) })
+        let app = try launch(journalWith: [session], roster: roster,
+                             textSize: large ? .accessibilityExtraLarge : nil,
+                             environment: ["TABLETOP_LEDGER_TEST_AUTOMATIC": mode])
+        if mode == "editor" {
+            let saved = historyRow(for: session, in: app)
+            XCTAssertTrue(saved.waitForExistence(timeout: 15))
+            XCTAssertTrue(app.revealBySwipingUp(saved, maxSwipes: 4))
+            saved.tap()
+            tapSessionAction("Play Again", in: app)
+            XCTAssertTrue(app.navigationBars["Log a game"].waitForExistence(timeout: 8))
+        } else {
+            let inbox = app.tabBars.buttons["Inbox"]
+            XCTAssertTrue(inbox.wait(for: \.isHittable, toEqual: true, timeout: 15))
+            inbox.tap()
+        }
+        return app
+    }
+
+    func testRetryOnlyEligiblePendingRecipients() throws {
+        let roster = [Player(name: "Sage Reed", isMe: true), Player(name: "Kai Rowan"),
+                      Player(name: "Finley Park"), Player(name: "Eden Cole")]
+        let games = ["Oak Island", "Maple Crossing"].map { game in
+            GameSession(game: game, date: .now, entries: roster.map { Entry(playerID: $0.id) })
+        }
+        let app = try launch(journalWith: games, roster: roster, environment: ["TABLETOP_LEDGER_TEST_AUTOMATIC": "retry"])
+        let row = historyRow(for: games[1], in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.revealBySwipingUp(row, maxSwipes: 4))
+        row.tap()
+        let retry = app.buttons["Retry sharing"]
+        XCTAssertTrue(app.revealBySwipingUp(retry, maxSwipes: 5))
+        XCTAssertTrue(app.staticTexts["Retry only for Kai Rowan."].exists)
+        captureInbox("retry", issue: 121)
+        retry.tap()
+        let receipts = app.buttons.matching(identifier: "Remove access")
+        XCTAssertTrue(receipts.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(receipts.count, 1)
+        XCTAssertFalse(retry.exists)
+    }
+
+    func testAutomaticInlineSelectionAndSave() throws {
+        let app = try launchAutomatic("editor")
+        let save = app.buttons["Save & share with 3 players"]
+        let form = app.scrollViews["session-editor-scroll"].firstMatch
+        XCTAssertTrue(form.revealBySwipingUp(save, maxSwipes: 5))
+        let skip = app.buttons["Eden Cole"]
+        XCTAssertTrue(skip.isHittable)
+        XCTAssertFalse(app.buttons["Alex Grove"].isHittable)
+        skip.tap()
+        let selected = app.buttons["Save & share with 2 players"]
+        XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(skip.value as? String, "Skipped")
+        captureInbox("03-inline", issue: 121)
+        let toggle = app.switches["share-this-recap"].firstMatch
+        toggle.tap()
+        XCTAssertTrue(app.buttons["Save session"].waitForExistence(timeout: 4))
+        toggle.tap()
+        XCTAssertTrue(selected.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        selected.tap()
+        let receipts = app.buttons.matching(identifier: "Remove access")
+        XCTAssertTrue(receipts.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(receipts.count, 2)
+        receipts.firstMatch.tap()
+        let dialog = app.sheets.firstMatch
+        XCTAssertTrue(dialog.buttons["Remove access"].waitForExistence(timeout: 5))
+        dialog.buttons["Remove access"].tap()
+        XCTAssertTrue(dialog.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(receipts.count, 1)
+    }
+
+    func testAutomaticPrivateSaveAtLargeText() throws {
+        let app = try launchAutomatic("editor", large: true)
+        let toggle = app.switches["share-this-recap"].firstMatch
+        let form = app.scrollViews["session-editor-scroll"].firstMatch
+        XCTAssertTrue(form.revealBySwipingUp(toggle, maxSwipes: 9))
+        toggle.tap()
+        XCTAssertEqual(toggle.value as? String, "0")
+        let save = app.buttons["Save session"]
+        XCTAssertTrue(form.revealBySwipingUp(save, maxSwipes: 5))
+        save.tap()
+        XCTAssertTrue(app.buttons["session-actions"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Remove access"].exists)
+    }
+
+    func testAutomaticQuietOfferAndCancel() throws {
+        let app = try launchAutomatic("sender")
+        let offer = app.buttons["Offer automatic sharing"]
+        XCTAssertTrue(offer.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.staticTexts["You’re all caught up"].exists)
+        captureInbox("01-offer", issue: 121)
+        offer.tap()
+        let cancel = app.buttons.matching(identifier: "Cancel offer")
+        XCTAssertTrue(offer.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(cancel.count, 2)
+        cancel.firstMatch.tap()
+        XCTAssertEqual(cancel.count, 1)
+        XCTAssertFalse(offer.exists)
+    }
+
+    func testAutomaticDismissAndDecline() throws {
+        let sender = try launchAutomatic("sender")
+        let dismiss = sender.buttons["Dismiss"]
+        XCTAssertTrue(dismiss.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        dismiss.tap()
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(sender.buttons["Offer automatic sharing"].exists)
+        sender.terminate()
+        let guest = try launchAutomatic("consent")
+        let decline = guest.buttons["Decline"]
+        XCTAssertTrue(decline.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        decline.tap()
+        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(guest.staticTexts["You’re all caught up"].exists)
+        XCTAssertTrue(guest.buttons["accepted-recap"].firstMatch.exists)
+    }
+
+    func testAutomaticConsentAndStop() throws {
+        let app = try launchAutomatic("consent")
+        let accept = app.buttons["Accept"]
+        XCTAssertTrue(accept.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.staticTexts["1 request to review"].exists)
+        captureInbox("02-consent", issue: 121)
+        accept.tap()
+        XCTAssertTrue(accept.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["You’re all caught up"].exists)
+        app.tabBars.buttons["Me"].tap()
+        app.openSharingSettings()
+        let stop = app.buttons["Stop receiving recaps"]
+        XCTAssertTrue(app.revealBySwipingUp(stop, maxSwipes: 4))
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Disconnect'")).firstMatch.exists)
+    }
+
+    func testAutomaticMarkReadDoesNotOpenRecap() throws {
+        let app = try launchAutomatic("recap")
+        let read = app.buttons["Mark as read"]
+        XCTAssertTrue(read.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        read.tap()
+        XCTAssertTrue(read.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["You’re all caught up"].exists)
+        XCTAssertFalse(app.navigationBars["Shared session"].exists)
+        XCTAssertTrue(app.buttons["accepted-recap"].firstMatch.label.contains("Maple Crossing"))
+    }
+
+    func testAutomaticOpenWithoutAcceptingOrCounting() throws {
+        let app = try launchAutomatic("recap")
+        let open = app.buttons["Open recap"]
+        XCTAssertTrue(open.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(app.staticTexts["1 unread recap"].exists)
+        XCTAssertFalse(app.buttons["Accept"].exists)
+        captureInbox("04-new-recap", issue: 121)
+        open.tap()
+        let count = app.buttons["Count in my stats"]
+        XCTAssertTrue(count.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Manage"].exists)
+        captureInbox("05-read-only", issue: 121)
+        app.navigationBars["Shared session"].buttons.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["You’re all caught up"].waitForExistence(timeout: 5))
+        XCTAssertFalse(open.exists)
+    }
+
     private func captureInbox(_ state: String, issue: Int = 120) {
         captureEvidence("issue-\(issue)-\(state)", screenshot: XCUIScreen.main.screenshot())
     }
@@ -1571,6 +1737,11 @@ final class SessionRecapUITests: XCTestCase {
                              environment: ["TABLETOP_LEDGER_TEST_GROUP": "1",
                                            "TABLETOP_LEDGER_TEST_CONTACTS_ACCESS": "limited",
                                            "TABLETOP_LEDGER_TEST_CONNECTIONS": mode])
+        if guestRequest {
+            let inbox = app.tabBars.buttons["Inbox"]
+            XCTAssertTrue(inbox.waitForExistence(timeout: 8))
+            XCTAssertEqual((inbox.value as? String)?.split(separator: " ").first, "1")
+        }
         openSavedSession(game, in: app)
         let invite = app.buttons["invite-to-session"]
         XCTAssertTrue(invite.wait(for: \.isHittable, toEqual: true, timeout: 8))
@@ -1729,8 +1900,11 @@ final class SessionRecapUITests: XCTestCase {
         XCTAssertFalse(app.buttons["ask-guest-0"].exists)
         XCTAssertEqual(guests.map(\.label), original)
         app.navigationBars["Invite to session"].buttons.firstMatch.tap()
-        app.tabBars.buttons["Inbox"].tap()
-        XCTAssertTrue(app.staticTexts["0 unread"].waitForExistence(timeout: 5))
+        let inbox = app.tabBars.buttons["Inbox"]
+        inbox.tap()
+        XCTAssertTrue(inbox.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertEqual(inbox.value as? String ?? "", "")
+        XCTAssertFalse(app.staticTexts["From Iris Reed"].exists)
         XCTAssertFalse(app.buttons["Approve"].exists)
         XCTAssertFalse(app.buttons["Decline"].exists)
     }

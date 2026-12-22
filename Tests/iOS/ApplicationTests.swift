@@ -1197,6 +1197,279 @@ final class ApplicationTests: XCTestCase {
         }
     }
 
+    func testAutomaticConsentIsBoundToOneConnectionOfferAndBothAccounts() throws {
+        let nonce = UUID()
+        let connection = UUID()
+        let proposal = SharedSessionRecap.Proposal(id: UUID(), row: 1, recipient: "private-participant")
+        let feed = AutomaticFeed(nonce: nonce, proposalID: proposal.id, participant: proposal.recipient, connection: connection)
+        XCTAssertEqual(AutomaticFeed(recordName: feed.recordName), feed)
+        XCTAssertNil(AutomaticFeed(recordName: "feed-"))
+        XCTAssertNil(AutomaticFeed(recordName: feed.recordName + "0"))
+        XCTAssertNotEqual(feed, AutomaticFeed(nonce: nonce, proposalID: proposal.id, participant: proposal.recipient, connection: UUID()))
+        let guest = CKRecord.ID(recordName: "account-b")
+        let stranger = CKRecord.ID(recordName: "account-c")
+        let scope = try feed.scope(container: "preview", owner: "account-a", guest: guest.recordName)
+        let unrelated = try feed.scope(container: "preview", owner: "account-a", guest: stranger.recordName)
+        let otherContainer = try feed.scope(container: "release", owner: "account-a", guest: guest.recordName)
+        let answer = GuestIntent(request: nonce)
+        let bytes = try scope.seal(answer)
+        XCTAssertEqual(try scope.open(bytes, creator: guest, writer: guest), answer)
+        XCTAssertThrowsError(try unrelated.open(bytes, creator: stranger, writer: stranger))
+        XCTAssertThrowsError(try otherContainer.open(bytes, creator: guest, writer: guest))
+        XCTAssertThrowsError(try scope.open(bytes, creator: guest, writer: stranger))
+        XCTAssertThrowsError(try scope.open(bytes, creator: stranger, writer: stranger))
+        XCTAssertThrowsError(try feed.scope(container: "preview", owner: "account-a", guest: "account-a"))
+        XCTAssertEqual(AutomaticStatus.resolve(offer: nonce, acceptance: .pending, reply: answer), .pending)
+        XCTAssertEqual(AutomaticStatus.resolve(offer: nonce, acceptance: .accepted, reply: GuestIntent()), .pending)
+        XCTAssertEqual(AutomaticStatus.resolve(offer: nonce, acceptance: .accepted, reply: answer), .enabled)
+        XCTAssertNil(AutomaticStatus.resolve(offer: UUID(), acceptance: .accepted, reply: answer))
+        XCTAssertNil(AutomaticStatus.resolve(offer: nonce, acceptance: .removed, reply: answer))
+        XCTAssertEqual(AutomaticStatus.resolve(offer: nonce, acceptance: .pending, reply: .init(declinedOffer: nonce)), .ended)
+        XCTAssertEqual(AutomaticStatus.resolve(offer: nonce, acceptance: .accepted,
+                                              reply: .init(request: nonce, declinedOffer: nonce)), .ended)
+    }
+
+    func testAutomaticOfferStaysWithItsOriginalAddressedGuest() throws {
+        let (journal, _, session) = try fixture()
+        var group = InvitationGroup()
+        for i in 1...2 {
+            try group.add("guest\(i)@example.invalid")
+            try group.suggest(session.entries[i], to: group.guests[i - 1], session: session, ownerID: journal.me.id)
+            try group.bind(.init(shareName: "share-\(i)", recipientKey: "private-\(i)"), to: group.guests[i - 1])
+        }
+        var nomination = try XCTUnwrap(group.guests[0].boundNomination)
+        let request = UUID()
+        let offer = SharedSessionRecap.ConnectionOffer(id: UUID(), url: URL(string: "https://example.invalid/feed")!)
+        nomination.automatic = AutomaticGrant(connection: request, offer: offer, shareName: "private-feed")
+        try group.setConnection(nomination, for: group.guests[0])
+        let draft = SessionShareDraft(session: session, journal: journal)
+        let first = group.guests[0].recap(from: draft.recap, session: session)
+        XCTAssertEqual(first.automaticOffer, offer)
+        XCTAssertNil(group.guests[1].recap(from: first, session: session).automaticOffer)
+        let zone = CKRecordZone.ID(zoneName: "preview", ownerName: "account-a")
+        let other = ReceivedSession(id: "other", zone: zone, recap: first, recipientKey: "private-2")
+        XCTAssertNil(other.recap.automaticOffer)
+        XCTAssertNil(other.recap.proposal)
+        let bytes = try JSONEncoder().encode(first)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("private-feed"))
+        var link = OwnerConnection(sessionID: session.id, nomination: nomination, recipient: .init(recordName: "account-b"),
+                                   state: .connected, guestRequest: request)
+        XCTAssertNotNil(link.feed)
+        link.guestRequest = UUID()
+        XCTAssertNil(link.feed)
+        XCTAssertNil(AutomaticTarget(session: session.playAgainDraft(), link: link, status: .enabled, account: "owner"))
+        try group.suggest(nil, to: group.guests[0], session: session, ownerID: journal.me.id)
+        XCTAssertNil(group.guests[0].recap(from: first, session: session).automaticOffer)
+    }
+
+    func testAutomaticSelectionPinsEntryAndExcludesAmbiguousOrWithdrawnTargets() async throws {
+        let (store, player, original) = try fixture()
+        let sharing = SessionSharing(journal: store, containerID: nil)
+        let next = GameSession(game: "Next play", entries: original.entries.map { Entry(playerID: $0.playerID) })
+        let nomination = SessionShareDraft.Nomination(id: UUID(), entryID: original.entries[1].id, playerID: player.id,
+                                                      recipient: "participant")
+        let connected = OwnerConnection(sessionID: original.id, nomination: nomination,
+                                        recipient: CKRecord.ID(recordName: "account-b"), state: .connected,
+                                        guestRequest: UUID())
+        sharing.simulateOwner(original.id, photoCount: nil, connections: [connected])
+        XCTAssertEqual(sharing.inboxActionCount, 0)
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+        try await sharing.updateConnection(connected, action: .automatic(.dismiss))
+        let dismissed = try XCTUnwrap(sharing.automaticConnections.first)
+        XCTAssertNotNil(dismissed.currentGrant)
+        XCTAssertNil(dismissed.feed)
+        try await sharing.updateConnection(dismissed, action: .automatic(.offer))
+        let offered = try XCTUnwrap(sharing.automaticConnections.first)
+        XCTAssertEqual(sharing.automaticStatus(offered), .pending)
+        XCTAssertFalse(sharing.needsExplicitInvitation(in: next))
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+        XCTAssertEqual(sharing.inboxActionCount, 0)
+        try await sharing.updateConnection(offered, action: .automatic(.stop))
+        let canceled = try XCTUnwrap(sharing.automaticConnections.first)
+        XCTAssertNotNil(canceled.currentGrant)
+        XCTAssertNil(canceled.feed)
+        try await sharing.updateConnection(canceled, action: .automatic(.offer))
+        let accepted = try XCTUnwrap(sharing.automaticConnections.first)
+        XCTAssertNotEqual(accepted.feed, offered.feed)
+        do {
+            try await sharing.updateConnection(offered, action: .automatic(.stop))
+            XCTFail("A stale cancellation cannot end a new offer")
+        } catch JournalCloudError.conflict {}
+        sharing.simulateAutomatic(.enabled, for: accepted.requestID)
+        XCTAssertTrue(sharing.automaticTargets(in: original).isEmpty)
+        let targets = sharing.automaticTargets(in: next)
+        XCTAssertEqual(targets.map(\.playerID), [player.id])
+        XCTAssertEqual(targets.first?.entryID, next.entries[1].id)
+        var duplicate = next
+        duplicate.entries.append(Entry(playerID: player.id))
+        XCTAssertTrue(sharing.automaticTargets(in: duplicate).isEmpty)
+        var selection = AutomaticShareSelection()
+        XCTAssertEqual(selection.selected(targets), targets)
+        selection.enabled = false
+        XCTAssertTrue(selection.selected(targets).isEmpty)
+        selection.skipped.insert(player.id)
+        selection.enabled = true
+        XCTAssertTrue(selection.selected(targets).isEmpty)
+        sharing.simulateAutomatic(.ended, for: accepted.requestID)
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+        sharing.simulateAutomatic(.enabled, for: accepted.requestID)
+        await sharing.connectivityChanged(connected: false)
+        XCTAssertTrue(sharing.needsExplicitInvitation(in: next))
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+        sharing.accountChanged()
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+    }
+
+    func testAutomaticDeliveryRetryAndCorrectionKeepOnePrivateRecap() async throws {
+        let (store, player, original) = try fixture()
+        let sharing = UITestJournal.automaticFixture("editor", journal: store, url: try scratch().appending(path: "inbox"))
+        let source = try XCTUnwrap(store.data.sessions.first)
+        var next = GameSession(game: "Private table", entries: [Entry(playerID: store.me.id),
+                               Entry(playerID: player.id, score: "52", isWinner: true)],
+                               rating: 4, notes: "never shared", photos: original.photos)
+        XCTAssertNotEqual(next.id, source.id)
+        let targets = sharing.automaticTargets(in: next)
+        XCTAssertEqual(targets.count, 1)
+        try store.save(next, players: [])
+        sharing.simulateDeliveryFailure = true
+        sharing.shareSavedSession(next.id, with: targets)
+        while sharing.sending.contains(next.id) { await Task.yield() }
+        XCTAssertEqual(sharing.unconfirmed(for: next.id), targets)
+        XCTAssertTrue(sharing.deliveries(for: next.id).isEmpty)
+        sharing.simulateDeliveryFailure = false
+        sharing.shareSavedSession(next.id, with: targets)
+        sharing.shareSavedSession(next.id, with: targets)
+        while sharing.sending.contains(next.id) { await Task.yield() }
+        let receipt = try XCTUnwrap(sharing.deliveries(for: next.id).first)
+        sharing.shareSavedSession(next.id, with: targets)
+        XCTAssertEqual(sharing.deliveries(for: next.id), [receipt])
+        XCTAssertTrue(sharing.unconfirmed(for: next.id).isEmpty)
+        XCTAssertEqual(receipt.id, AutomaticDelivery.key(account: receipt.target.account, sessionID: next.id, guest: receipt.guest))
+        XCTAssertNotEqual(receipt.id, AutomaticDelivery.key(account: receipt.target.account, sessionID: next.id, guest: "other"))
+        let zone = CKRecordZone.ID(zoneName: "zone", ownerName: "account-a")
+        let child = CKRecord(recordType: CloudKitSessionSharing.recapType, recordID: receipt.child(in: zone))
+        child.setParent(receipt.target.feed.root(in: zone))
+        let draft = try XCTUnwrap(receipt.draft(next, journal: store))
+        let recap = draft.recap(for: child.recordID)
+        XCTAssertNil(draft.gallery)
+        let bytes = try JSONEncoder().encode(recap)
+        child[CloudKitSessionSharing.recapField] = bytes
+        XCTAssertEqual(try CloudKitSessionSharing.decodeChild(child, for: receipt.participant), recap)
+        XCTAssertThrowsError(try CloudKitSessionSharing.decodeChild(child, for: "other"))
+        XCTAssertEqual(Set(try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any]).keys),
+                       ["game", "day", "players", "proposal", "rowIDs"])
+        let payload = String(decoding: bytes, as: UTF8.self)
+        for value in [next.notes, next.id.uuidString, player.id.uuidString, receipt.guest, next.entries[1].id.uuidString] {
+            XCTAssertFalse(payload.contains(value))
+        }
+        var invalid = recap
+        invalid.photoIDs = [UUID()]
+        XCTAssertFalse(invalid.isAutomaticPayload(for: receipt.participant))
+        next.entries[1].score = "57"
+        next.entries.reverse()
+        let corrected = try XCTUnwrap(receipt.draft(next, journal: store)).recap(for: child.recordID)
+        XCTAssertEqual(corrected.players.first?.score, "57")
+        XCTAssertEqual(corrected.proposal?.id, recap.proposal?.id)
+        XCTAssertEqual(corrected.proposal?.row, 0)
+        next.entries[0] = Entry(playerID: player.id)
+        XCTAssertNil(receipt.draft(next, journal: store))
+        var revoked = receipt
+        revoked.revoked = true
+        XCTAssertNil(revoked.draft(next, journal: store))
+        try await sharing.revokeAutomatic(receipt)
+        XCTAssertTrue(sharing.deliveries(for: next.id).isEmpty)
+        XCTAssertEqual(sharing.automaticTargets(in: next).count, 1)
+        let link = try XCTUnwrap(sharing.connectionsByPlayer[player.id])
+        try await sharing.updateConnection(link, action: .automatic(.stop))
+        XCTAssertTrue(sharing.automaticTargets(in: next).isEmpty)
+        XCTAssertTrue(sharing.connectedPlayerIDs.contains(player.id))
+        let stopped = try XCTUnwrap(sharing.connectionsByPlayer[player.id])
+        try await sharing.updateConnection(stopped)
+        XCTAssertFalse(sharing.connectedPlayerIDs.contains(player.id))
+    }
+
+    func testAutomaticCacheRequiresCurrentFeedShareAndChild() async throws {
+        let (store, _, _) = try fixture()
+        let sharing = UITestJournal.automaticFixture("recap", journal: store, url: try scratch().appending(path: "inbox"))
+        await sharing.refresh()
+        let item = try XCTUnwrap(sharing.newRecaps.first)
+        let marker = try XCTUnwrap(item.feed).root(in: item.zone)
+        let share = try XCTUnwrap(item.shareID)
+        let child = try XCTUnwrap(item.rootID)
+        var sibling = item
+        sibling.feed = nil
+        func cached(_ code: CKError.Code, children: Set<CKRecord.ID>, id: CKRecord.ID) -> [ReceivedSession] {
+            CloudKitSessionSharing.cachedFeed([item, sibling], marker: marker, share: id, children: children,
+                                              after: CKError(code))
+        }
+        XCTAssertEqual(cached(.networkFailure, children: [child], id: share), [item])
+        XCTAssertTrue(cached(.serviceUnavailable, children: [], id: share).isEmpty)
+        XCTAssertTrue(cached(.networkFailure, children: [child], id: marker).isEmpty)
+        for code: CKError.Code in [.permissionFailure, .unknownItem, .notAuthenticated] {
+            XCTAssertTrue(cached(code, children: [child], id: share).isEmpty)
+        }
+    }
+
+    func testAutomaticInboxReadStateIsSeparateFromPrivateParticipation() async throws {
+        let (store, _, _) = try fixture()
+        let path = try scratch().appending(path: "inbox")
+        let sharing = UITestJournal.automaticFixture("recap", journal: store, url: path)
+        await sharing.refresh()
+        XCTAssertEqual(sharing.inboxActionCount, 1)
+        let recap = try XCTUnwrap(sharing.newRecaps.first)
+        XCTAssertTrue(sharing.inbox.pending.isEmpty)
+        XCTAssertTrue(sharing.pendingAutomatic.isEmpty)
+        XCTAssertTrue(sharing.confirmedPlays(calendar: .current).isEmpty)
+        try await sharing.openRecap(recap)
+        XCTAssertEqual(sharing.inboxActionCount, 0)
+        await sharing.refresh()
+        XCTAssertEqual(sharing.received.filter { $0.id == recap.id }.count, 1)
+        XCTAssertTrue(sharing.newRecaps.isEmpty)
+        XCTAssertTrue(sharing.confirmedPlays(calendar: .current).isEmpty)
+        let choice = try XCTUnwrap(sharing.participation(for: recap, calendar: .current))
+        try await sharing.decide(choice, include: true, calendar: .current)
+        XCTAssertEqual(sharing.confirmedPlays(calendar: .current).count, 1)
+        let request = try XCTUnwrap(sharing.automaticRequests.first)
+        try await sharing.answerAutomatic(request, accept: false)
+        await sharing.refresh()
+        XCTAssertTrue(sharing.automaticRequests.isEmpty)
+        XCTAssertTrue(sharing.receivedIDs.contains(recap.id))
+        XCTAssertEqual(sharing.confirmedPlays(calendar: .current).count, 1)
+        sharing.simulateRefresh([])
+        XCTAssertTrue(sharing.confirmedPlays(calendar: .current).isEmpty)
+        XCTAssertFalse(sharing.receivedIDs.contains(recap.id))
+        let second = UITestJournal.automaticFixture("recap", journal: store, url: path)
+        await second.refresh()
+        XCTAssertTrue(second.newRecaps.isEmpty)
+        XCTAssertTrue(second.confirmedPlays(calendar: .current).isEmpty)
+    }
+
+    func testAutomaticInboxDeclineAndWithdrawalInvalidateOldReplies() async throws {
+        let (store, _, _) = try fixture()
+        let path = try scratch().appending(path: "inbox")
+        let sharing = UITestJournal.automaticFixture("consent", journal: store, url: path)
+        await sharing.refresh()
+        let item = try XCTUnwrap(sharing.pendingAutomatic.first)
+        XCTAssertEqual(sharing.inboxActionCount, 1)
+        try await sharing.answerAutomatic(item, accept: false)
+        await sharing.refresh()
+        XCTAssertEqual(sharing.inboxActionCount, 0)
+        XCTAssertTrue(sharing.pendingAutomatic.isEmpty)
+        XCTAssertFalse(sharing.guestConnections.isEmpty)
+        do {
+            try await sharing.answerAutomatic(item, accept: true)
+            XCTFail("A stale accept must not undo a decline")
+        } catch JournalCloudError.conflict {}
+        let replacement = UITestJournal.automaticFixture("consent", journal: store, url: path)
+        await replacement.refresh()
+        let next = try XCTUnwrap(replacement.pendingAutomatic.first)
+        replacement.simulateRefresh([])
+        do {
+            try await replacement.answerAutomatic(next, accept: true)
+            XCTFail("A withdrawn feed must not be accepted")
+        } catch JournalCloudError.conflict {}
+    }
+
     func testConnectionBindingNeedsBothAccountsAndIndependentAcceptance() throws {
         let (store, player, session) = try fixture()
         let owner = CKRecord.ID(recordName: "owner-account")

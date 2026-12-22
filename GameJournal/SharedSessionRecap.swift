@@ -40,6 +40,7 @@ struct SharedSessionRecap: Codable, Equatable {
     var matches: Matches?
     var proposal: Proposal?
     var connectionOffer: ConnectionOffer?
+    var automaticOffer: ConnectionOffer?
     // Opaque acknowledgment of one guest request. Only the addressed
     // participant can match it to a request and tell which answer it carries.
     var connectionReceipt: String?

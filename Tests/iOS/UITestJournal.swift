@@ -408,8 +408,79 @@ enum UITestJournal {
         return sharing
     }
 
+    static func automaticFixture(_ mode: String, journal: JournalStore, url: URL) -> SessionSharing {
+        let transport = SyntheticInbox()
+        let sharing = SessionSharing(journal: journal, containerID: nil, removalsURL: url, inboxTransport: transport)
+        for (offset, game) in ["Willow Path", "Cobalt Bay", "Amber Valley"].enumerated() {
+            let item = transport.add(game, from: ["River Gray", "Sage Lee", "Lane West"][offset], daysAgo: offset + 2)
+            transport.acceptedIDs.append(item.recapID)
+        }
+        if mode == "consent" || mode == "recap" {
+            var original = transport.addRequest()
+            original.connection?.accepted = true
+            let proposal = original.connection!.proposal
+            let feed = AutomaticFeed(nonce: UUID(), proposalID: proposal.id, participant: proposal.recipient,
+                                     connection: original.connection!.offer.id)
+            let scope = try! feed.scope(container: "synthetic", owner: original.zone.ownerName, guest: transport.user.recordName)
+            let share = CKRecord.ID(recordName: "synthetic-feed", zoneID: original.zone)
+            original.automaticRequest = AutomaticRequest(
+                root: original.rootID!, originalShare: original.shareID!, share: share, feed: feed, scope: scope,
+                sender: original.senderName!, name: original.connection!.player.displayName, reply: GuestIntent(),
+                status: mode == "recap" ? .enabled : .pending
+            )
+            transport.sessions[original.id] = original
+            if mode == "recap" {
+                let item = transport.add("Maple Crossing", from: original.senderName, daysAgo: 0, player: "Rowan")
+                let raw = transport.sessions[item.recapID]!
+                var recap = raw.recap
+                recap.proposal = .init(id: UUID(), row: 1, recipient: "viewer")
+                var received = ReceivedSession(id: raw.id, zone: raw.zone, recap: recap, recipientKey: "viewer",
+                                               rootID: CKRecord.ID(recordName: "automatic-game", zoneID: raw.zone))
+                received.senderName = original.senderName
+                received.feed = feed
+                received.shareID = share
+                transport.sessions[received.id] = received
+                transport.acceptedIDs.append(received.id)
+            }
+        } else if let session = journal.data.sessions.first {
+            let links = session.entries.dropFirst().prefix(mode == "sender" ? 2 : 3).enumerated().map { index, entry in
+                let guest = "synthetic-guest-\(index)"
+                var nomination = SessionShareDraft.Nomination(id: UUID(), entryID: entry.id, playerID: entry.playerID,
+                                                              recipient: guest)
+                let request = UUID()
+                if mode != "sender" || index != 0 {
+                    nomination.automatic = AutomaticGrant(connection: request,
+                        offer: .init(id: UUID(), url: URL(string: "https://example.invalid")!), shareName: guest)
+                }
+                return OwnerConnection(sessionID: session.id, nomination: nomination, recipient: CKRecord.ID(recordName: guest),
+                                       state: .connected, guestRequest: request)
+            }
+            sharing.simulateOwner(session.id, photoCount: nil, connections: links)
+            for link in links where link.feed != nil {
+                sharing.simulateAutomatic(mode == "sender" ? .pending : .enabled, for: link.requestID)
+            }
+            if mode == "retry", let next = journal.data.sessions.last {
+                let targets = Array(sharing.automaticTargets(in: next).prefix(2))
+                sharing.simulateDeliveryFailure = true
+                sharing.shareSavedSession(next.id, with: targets)
+                Task {
+                    while sharing.sending.contains(next.id) { await Task.yield() }
+                    sharing.simulateDeliveryFailure = false
+                    if let withdrawn = targets.last { sharing.simulateAutomatic(.ended, for: withdrawn.connection) }
+                }
+            }
+        }
+        transport.items = []
+        return sharing
+    }
+
     static func sessionSharing(journal: JournalStore) -> SessionSharing {
         let environment = ProcessInfo.processInfo.environment
+        if let mode = environment["TABLETOP_LEDGER_TEST_AUTOMATIC"],
+           let id = environment["TABLETOP_LEDGER_TEST_JOURNAL_ID"].flatMap(UUID.init(uuidString:)) {
+            let url = URL.temporaryDirectory.appending(path: "automatic-\(id.uuidString).json")
+            return automaticFixture(mode, journal: journal, url: url)
+        }
         if simulatesGroupInvitations, let mode = environment["TABLETOP_LEDGER_TEST_CONNECTIONS"],
            let source = journal.data.sessions.last, source.entries.count > 1 {
             let incoming = mode == "guest-request"

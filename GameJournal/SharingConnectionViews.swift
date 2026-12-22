@@ -373,7 +373,7 @@ struct SharingConnectionsView: View {
                 } else {
                     Text("Connect to iCloud to manage sharing connections.")
                 }
-                Label("You choose each invite. Disconnecting keeps existing recaps and stats unchanged.", systemImage: "lock")
+                Label("Disconnecting stops future sharing. Existing recaps and stats stay unchanged.", systemImage: "lock")
                     .font(.subheadline).foregroundStyle(connectionSecondary)
                     .padding(.horizontal, 4)
             }
@@ -445,6 +445,16 @@ struct SharingConnectionsView: View {
                               player: link.player.displayName) {
                         try await sharing.answerConnection(link, connect: false, surface: .connections)
                     }
+                }
+            }
+        }
+        if !sharing.automaticConnections.isEmpty || !sharing.automaticRequests.isEmpty {
+            section("Automatic sharing") {
+                ForEach(sharing.automaticRequests) { request in
+                    AutomaticConsentCard(sharing: sharing, request: request)
+                }
+                ForEach(sharing.automaticConnections) { link in
+                    AutomaticOwnerCard(sharing: sharing, link: link, management: true)
                 }
             }
         }
