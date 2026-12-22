@@ -3575,7 +3575,7 @@ final class ApplicationTests: XCTestCase {
     }
 
     func testPrivacyPolicyLinkUsesThePublicPolicy() {
-        XCTAssertEqual(PrivacyPolicyLink.destination.absoluteString, "https://tabletop-ledger.github.io/tabletop-ledger/privacy/")
+        XCTAssertEqual(PrivacyPolicyLink.destination.absoluteString, "https://tabletopledger.com/privacy")
     }
 
     func testAnalyticsPromptWrapsAtNarrowAccessibilityWidth() {

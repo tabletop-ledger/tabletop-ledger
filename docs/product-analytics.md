@@ -9,7 +9,7 @@ relaunch. An earlier choice for the expanded scope still applies. The older
 two-event preference cannot enable expanded analytics.
 
 Use **Me → Settings → Privacy → Share usage analytics** to change the choice.
-The sheet and Settings both link to the [Privacy Policy](https://tabletop-ledger.github.io/tabletop-ledger/privacy/).
+The sheet and Settings both link to the [Privacy Policy](https://tabletopledger.com/privacy).
 Settings keeps the link available even in builds without analytics.
 
 Debug and Simulator builds omit production setup. The distinct signed
