@@ -34,6 +34,12 @@ struct StoreTests {
             let clean = ProductEvent.sanitized("session_opened", event!.properties, channel: .unknown)
             try check(clean?["entry_point"] as? String == entry.rawValue, "Preserve bounded route")
         }
+        for automatic in [DetailEntry.unknown, .afterSave] {
+            var detail = DetailUsage()
+            try check(detail.appear(automatic) == .sessionOpened(automatic), "Automatic detail presentation")
+            try check(detail.appear(.history) == .sessionOpened(.history), "History tap on the selected detail")
+            try check(detail.appear(.history) == nil, "No duplicate on redraw or sheet dismissal")
+        }
         let dirty = ["entry_point": "Synthetic game", "game_date_recency": "2026", "has_photo": "secret",
                      "first_save_context": "private", "session_id": "private", "distribution_channel": "app_store"]
         for name in ["session_opened", "session_created", "Application Installed", "Application Opened",

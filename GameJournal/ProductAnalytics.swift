@@ -235,11 +235,14 @@ struct ShareCompletion {
 }
 
 struct DetailUsage {
-    private var opened = false
+    private var openedEntry: DetailEntry?
 
     mutating func appear(_ entry: DetailEntry) -> ProductEvent? {
-        guard !opened else { return nil }
-        opened = true
+        // The split view can keep the same detail when History selects an automatic open.
+        if let openedEntry {
+            guard entry == .history, openedEntry == .unknown || openedEntry == .afterSave else { return nil }
+        }
+        openedEntry = entry
         return .sessionOpened(entry)
     }
 }

@@ -1008,7 +1008,7 @@ struct SessionDetail: View {
                     .frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("session-detail-scroll")
-                .onAppear {
+                .onChange(of: entry, initial: true) { _, entry in
                     if let event = usage.appear(entry) { store.analytics.capture(event) }
                 }
                 .toolbar {

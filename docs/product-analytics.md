@@ -303,6 +303,8 @@ and exclude them from metrics requiring that classification.
   with a previous creation by active installations with a previous creation
   in the same reporting population. Check list navigation, Back and reopen,
   sheet dismissal and redraw. Expect one event per populated presentation.
+  On iPad, tap the already selected row after automatic selection or a save.
+  Expect one additional History event for that first deliberate tap only.
   Separate `after_save`, `shared_recap` and `unknown` (including automatic
   split-view selection and unclassified routes). Keep `received_recap_opened`
   for existing reporting.
