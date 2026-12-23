@@ -384,7 +384,11 @@ struct ReceivedSessionView: View {
                 let links = sharing.playerLinks(for: session)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
-                        PlayerRequestHeader(session: session, sharing: sharing)
+                        if session.feed != nil {
+                            AutomaticRecapHeader(sharing: sharing, session: session)
+                        } else {
+                            PlayerRequestHeader(session: session, sharing: sharing)
+                        }
                         SharedRecapCard(recap: session.recap, linking: RecapLinkControls(
                             links: links, roster: journal.data.players, showsYou: counted || session.matchApproved
                         ) { row in
@@ -394,6 +398,7 @@ struct ReceivedSessionView: View {
                             guard !opened else { return }
                             opened = true
                             journal.analytics.capture(.receivedRecapOpened)
+                            journal.analytics.capture(.sessionOpened(.sharedRecap))
                         }
                         if let link = sharing.incomingConnections.first(where: { $0.id == id }) {
                             GuestConnectionPrompt(sharing: sharing, link: link)

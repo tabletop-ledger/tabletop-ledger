@@ -67,13 +67,17 @@ struct InboxView: View {
         let suggestions = sharing.inboxSuggestions
         let guestRequests = sharing.guestRequests
         let sent = guestRequests.filter { $0.state == .pending }
-        let pending = !incoming.isEmpty || !requests.isEmpty || !players.isEmpty || !invitations.isEmpty || !sent.isEmpty
-        let hasRecaps = !sharing.received.isEmpty && inbox.status != .checking
+        let automatic = sharing.pendingAutomatic
+        let offers = sharing.automaticConnections.filter { $0.currentGrant == nil }
+        let offered = sharing.automaticConnections.filter { sharing.automaticStatus($0) == .pending }
+        let newRecaps = sharing.newRecaps
+        let pending = !automatic.isEmpty || !incoming.isEmpty || !requests.isEmpty || !players.isEmpty || !invitations.isEmpty || !sent.isEmpty
+        let hasRecaps = sharing.received.count > newRecaps.count && inbox.status != .checking
 
-        let empty = !pending && sentConnections.isEmpty && suggestions.isEmpty && !hasRecaps && approvalNotice == nil
+        let empty = automatic.isEmpty && offers.isEmpty && offered.isEmpty && newRecaps.isEmpty && !pending && sentConnections.isEmpty && suggestions.isEmpty && !hasRecaps && approvalNotice == nil
 
         return VStack(spacing: 0) {
-            header(caughtUp: !pending && !empty, requestCount: incoming.count + requests.count)
+            header(caughtUp: !pending && !empty, requestCount: incoming.count + requests.count + automatic.count)
             VStack(alignment: .leading, spacing: 24) {
                 status(empty: empty)
                 connectionNotices
@@ -81,6 +85,10 @@ struct InboxView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         heading("Pending") {
                             if hasRecaps { recapShortcut(proxy) }
+                        }
+                        ForEach(automatic) { request in
+                            AutomaticConsentCard(sharing: sharing, request: request)
+                                .disabled(checking)
                         }
                         ForEach(incoming) { link in
                             GuestConnectionPrompt(surface: .inbox, sharing: sharing, link: link, openRecap: {
@@ -101,8 +109,19 @@ struct InboxView: View {
                         }
                     }
                 }
-                ownerSection(sentConnections.count == 1 ? "Sent request" : "Sent requests", links: sentConnections)
-                ownerSection("Suggestions", links: suggestions)
+                if !newRecaps.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        heading("New recaps") { EmptyView() }
+                        ForEach(newRecaps) { session in
+                            NewRecapCard(session: session, markRead: { inbox.markRead(session.id) },
+                                         open: { reopen(session) })
+                                .disabled(checking || sharing.offline)
+                        }
+                    }
+                }
+                ownerSection("Suggestions", links: suggestions, automatic: offers)
+                ownerSection(sentConnections.count + offered.count == 1 ? "Sent request" : "Sent requests",
+                             links: sentConnections, automatic: offered)
                 if hasRecaps {
                     recentRecaps(guestRequests)
                         .id(Anchor.recaps)
@@ -179,11 +198,12 @@ struct InboxView: View {
 
     private func recentRecaps(_ requests: [GuestRequest]) -> some View {
         // Received sessions already use play-date order. Limit only this view.
-        let recent = sharing.received.prefix(3)
-        let hasMore = sharing.received.count > recent.count
+        let read = sharing.received.filter { !inbox.isNewRecap($0) }
+        let recent = read.prefix(3)
+        let hasMore = read.count > recent.count
         return VStack(alignment: .leading, spacing: 10) {
             heading("Recent recaps") {
-                if hasMore { Text("\(recent.count) of \(sharing.received.count)") }
+                if hasMore { Text("\(recent.count) of \(read.count)") }
             }
             card {
                 ForEach(recent) { session in
@@ -241,6 +261,9 @@ struct InboxView: View {
 
     private func summary(caughtUp: Bool, requests: Int) -> Text {
         let unread = sharing.unreadCount
+        if requests == 0 && unread > 0 && unread == sharing.newRecaps.count {
+            return unread == 1 ? Text("1 unread recap") : Text("\(unread) unread recaps")
+        }
         if requests > 0 && unread == 0 {
             return requests == 1 ? Text("1 request to review") : Text("\(requests) requests to review")
         }
@@ -266,10 +289,14 @@ struct InboxView: View {
         }
     }
 
-    @ViewBuilder private func ownerSection(_ title: LocalizedStringKey, links: [OwnerConnection]) -> some View {
-        if !links.isEmpty {
+    @ViewBuilder private func ownerSection(_ title: LocalizedStringKey, links: [OwnerConnection],
+                                            automatic: [OwnerConnection]) -> some View {
+        if !links.isEmpty || !automatic.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 heading(title) { EmptyView() }
+                ForEach(automatic) { link in
+                    AutomaticOwnerCard(sharing: sharing, link: link)
+                }
                 ForEach(links) { link in
                     InboxOwnerConnection(sharing: sharing, link: link)
                 }

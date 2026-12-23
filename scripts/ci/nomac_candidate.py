@@ -73,7 +73,7 @@ def verify_ipa(ipa, intent):
         # audiences, and count every plist before reading the sole allowed one.
         root = Path(apps[0]).parent
         configs = [name for name in names if Path(name).name == catalog.PLIST]
-        if configs != ([str(root / catalog.PLIST)] if intent.get("catalog") else []):
+        if configs != [str(root / catalog.PLIST)]:
             raise ValueError("Unexpected or missing Firebase configuration in the exported IPA.")
         executable = str(root / SCHEME)
         if names.count(executable) != 1:

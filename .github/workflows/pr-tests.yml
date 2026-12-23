@@ -82,7 +82,14 @@ jobs:
           xcodebuild -project GameJournal.xcodeproj -scheme GameJournal \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -configuration Release -derivedDataPath build/ci/PreviewSimulatorDerivedData \
+            'EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift' \
             -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          python3 - <<'PY'
+          from pathlib import Path
+          app = Path("build/ci/PreviewSimulatorDerivedData/Build/Products/Release-iphonesimulator/GameJournal.app")
+          if any(app.rglob("GoogleService-Info.plist")) or b"AppCheckDebugProvider" in (app / "GameJournal").read_bytes():
+              raise SystemExit("Simulator download contains Firebase configuration or a debug provider")
+          PY
       - name: Package the simulator app
         run: |
           mkdir -p build/ci/simulator-preview
@@ -101,11 +108,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build-full-tests:
-    name: Build shared iOS test bundle (merge queue)
+  full-tests:
+    name: Full iOS suite and 70% application coverage (merge queue)
     if: github.event_name == 'merge_group'
     runs-on: nomac
-    timeout-minutes: 25
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,157 +122,58 @@ jobs:
         env:
           EXPECTED_SHA: ${{ github.event.merge_group.head_sha }}
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - name: Allocate iOS test report directory
+        run: |
+          report_dir="$(mktemp -d "${RUNNER_TEMP}/ledger-ios-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.XXXXXX")"
+          printf 'IOS_TEST_REPORT_DIR=%s\n' "$report_dir" >> "$GITHUB_ENV"
+          xcodebuild -version > "$report_dir/xcode-version.txt"
       - name: CI regression tests
         run: python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
       - name: Foundation regression suites
-        run: bash scripts/ci/foundation-tests.sh --coverage
+        run: |
+          bash scripts/ci/foundation-tests.sh --coverage
+          cp build/ci/foundation/{model-tests,store-tests}.lcov "$IOS_TEST_REPORT_DIR/"
       - name: Use stock iOS Simulator services on NoMac
         if: runner.environment == 'self-hosted'
         run: |
           mkdir -p "$HOME/.nomac"
           touch "$HOME/.nomac/simulator-stock"
-      - name: Build and enumerate the full iOS suite once
-        env:
-          IOS_TEST_REPORT_DIR: ${{ runner.temp }}/ledger-build-reports
-        run: |
-          set -euo pipefail
-          bundle="$RUNNER_TEMP/ledger-test-bundle"
-          bash scripts/ci/ios-tests.sh --build-bundle "$bundle"
-          tar -czf "$RUNNER_TEMP/ledger-test-bundle.tar.gz" -C "$bundle" .
-          mkdir -p "$RUNNER_TEMP/ledger-gate-inputs"
-          cp "$bundle"/{plan.json,source-root.txt,commit.txt} "$RUNNER_TEMP/ledger-gate-inputs/"
-          cp build/ci/foundation/{model-tests,store-tests}.lcov "$RUNNER_TEMP/ledger-gate-inputs/"
-      - name: Upload portable XCTest bundle
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ledger-test-bundle
-          path: ${{ runner.temp }}/ledger-test-bundle.tar.gz
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-      - name: Upload manifest and Foundation coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ledger-gate-inputs
-          path: ${{ runner.temp }}/ledger-gate-inputs/
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  ios-test-shards:
-    name: iOS tests (${{ matrix.shard }}/3)
-    needs: build-full-tests
-    if: github.event_name == 'merge_group'
-    runs-on: nomac
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        shard: [1, 2, 3]
-    env:
-      SHARD: ${{ matrix.shard }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.merge_group.head_sha }}
-          persist-credentials: false
-      - name: Verify the exact queued commit
-        env:
-          EXPECTED_SHA: ${{ github.event.merge_group.head_sha }}
-        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ledger-test-bundle
-          path: ${{ runner.temp }}/ledger-download
-      - name: Use stock iOS Simulator services on NoMac
-        if: runner.environment == 'self-hosted'
-        run: |
-          mkdir -p "$HOME/.nomac"
-          touch "$HOME/.nomac/simulator-stock"
-      - name: Allocate shard report directory
-        run: printf 'IOS_TEST_REPORT_DIR=%s/ledger-shard-reports\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - name: Run assigned tests without building
-        run: |
-          set -euo pipefail
-          bundle="$RUNNER_TEMP/ledger-relocated-tests"
-          mkdir -p "$bundle"
-          tar -xzf "$RUNNER_TEMP/ledger-download/ledger-test-bundle.tar.gz" -C "$bundle"
-          bash scripts/ci/ios-tests.sh --shard-bundle "$bundle" "$SHARD"
-      - name: Upload shard coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ledger-shard-coverage-${{ matrix.shard }}
-          path: ${{ env.IOS_TEST_REPORT_DIR }}/shard-coverage.json
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-      - name: Preserve shard results and timings
-        if: ${{ !cancelled() && env.IOS_TEST_REPORT_DIR != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ledger-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
-          path: |
-            ${{ env.IOS_TEST_REPORT_DIR }}/summary.json
-            ${{ env.IOS_TEST_REPORT_DIR }}/executed-tests.json
-            ${{ env.IOS_TEST_REPORT_DIR }}/shard-coverage.json
-            ${{ env.IOS_TEST_REPORT_DIR }}/ios-timings.tsv
-            ${{ env.IOS_TEST_REPORT_DIR }}/xcode-version.txt
-            ${{ env.IOS_TEST_REPORT_DIR }}/runtime.txt
-          if-no-files-found: warn
-          retention-days: 14
-      # Include failures in result validation, coverage export and artifact
-      # uploads. Re-run with debug logging to collect a successful bundle.
-      - name: Preserve full shard diagnostics
-        if: ${{ !cancelled() && env.IOS_TEST_REPORT_DIR != '' && (failure() || runner.debug == '1') }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ledger-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}-diagnostics
-          path: ${{ env.IOS_TEST_REPORT_DIR }}/
-          if-no-files-found: warn
-          retention-days: 14
-
-  full-tests:
-    name: Full iOS suite and 70% application coverage (merge queue)
-    needs: [build-full-tests, ios-test-shards]
-    if: always() && github.event_name == 'merge_group'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Require the build and all three shards to pass
-        env:
-          BUILD: ${{ needs.build-full-tests.result }}
-          SHARDS: ${{ needs.ios-test-shards.result }}
-        run: test "$BUILD" = success && test "$SHARDS" = success
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.merge_group.head_sha }}
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ledger-gate-inputs
-          path: build/ci/shard-gate
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: ledger-shard-coverage-*
-          path: build/ci/shard-results
+      - name: Run the complete iOS test suite
+        run: bash scripts/ci/ios-tests.sh --disposable-host
       - name: Enforce combined coverage for the exact queued commit
         env:
           EXPECTED_SHA: ${{ github.event.merge_group.head_sha }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          python3 -B scripts/ci/ios_test_shards.py gate \
-            build/ci/shard-gate build/ci/shard-results "$EXPECTED_SHA" 2>&1 \
-              | tee build/ci/coverage.md >> "$GITHUB_STEP_SUMMARY"
-      - name: Preserve the combined coverage report
-        if: ${{ !cancelled() }}
+          python3 -B scripts/ci/coverage_gate.py "$IOS_TEST_REPORT_DIR/coverage.json" \
+            --native-lcov "$IOS_TEST_REPORT_DIR/model-tests.lcov" \
+            --native-lcov "$IOS_TEST_REPORT_DIR/store-tests.lcov" \
+            --xcresult "$IOS_TEST_REPORT_DIR/TestResults.xcresult" \
+            --summary "$IOS_TEST_REPORT_DIR/coverage.md" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preserve test results and timings
+        if: ${{ !cancelled() && env.IOS_TEST_REPORT_DIR != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ledger-combined-coverage-attempt-${{ github.run_attempt }}
-          path: build/ci/coverage.md
-          if-no-files-found: ignore
+          name: ledger-ios-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ env.IOS_TEST_REPORT_DIR }}/summary.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/executed-tests.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/coverage.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/coverage.md
+            ${{ env.IOS_TEST_REPORT_DIR }}/*.lcov
+            ${{ env.IOS_TEST_REPORT_DIR }}/ios-timings.tsv
+            ${{ env.IOS_TEST_REPORT_DIR }}/xcode-version.txt
+            ${{ env.IOS_TEST_REPORT_DIR }}/runtime.txt
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve full iOS diagnostics
+        if: ${{ !cancelled() && env.IOS_TEST_REPORT_DIR != '' && (failure() || runner.debug == '1') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ledger-ios-attempt-${{ github.run_attempt }}-diagnostics
+          path: ${{ env.IOS_TEST_REPORT_DIR }}/
+          if-no-files-found: warn
           retention-days: 14
 
   required-tests:

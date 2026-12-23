@@ -97,27 +97,44 @@ exit 2
             self.assertEqual(failure.returncode, 65, failure.stderr)
             self.assertIn("deleted fixture device", failure.stdout)
             self.assertTrue((failed_report / "TestResults.xcresult").is_dir())
-            self.assertFalse((failed_report / "coverage.json").exists())
+            self.assertTrue((failed_report / "coverage.json").exists())
+            self.assertTrue((failed_report / "summary.json").exists())
+            self.assertTrue((failed_report / "executed-tests.json").exists())
             timings = (failed_report / "ios-timings.tsv").read_text().splitlines()
             self.assertEqual([line.split("\t")[0] for line in timings], ["simulator-setup", "xcodebuild"])
             self.assertTrue(timings[-1].endswith("\t65"))
             self.assertEqual(marker.read_text(), "old result")
             self.assertEqual(old_coverage.read_text(), "old coverage")
 
-    def test_only_failed_or_debug_shards_upload_the_full_report_directory(self):
+    def test_single_full_run_and_only_failed_or_debug_runs_upload_full_diagnostics(self):
         workflow = json.loads(subprocess.check_output(
             ["ruby", "-ryaml", "-rjson", "-e", "puts JSON.generate(YAML.safe_load(STDIN.read))"],
             input=(ROOT / ".github/workflows/pr-tests.yml").read_bytes()))
-        steps = workflow["jobs"]["ios-test-shards"]["steps"]
+        jobs = workflow["jobs"]
+        self.assertNotIn("build-full-tests", jobs)
+        self.assertNotIn("ios-test-shards", jobs)
+        full = jobs["full-tests"]
+        self.assertEqual(full["runs-on"], "nomac")
+        self.assertNotIn("strategy", full)
+        self.assertEqual(full["if"], "github.event_name == 'merge_group'")
+        steps = full["steps"]
+        commands = "\n".join(step.get("run", "") for step in steps)
+        self.assertIn("ios-tests.sh --disposable-host", commands)
+        self.assertIn("foundation-tests.sh --coverage", commands)
+        self.assertIn("coverage_gate.py", commands)
+        self.assertIn("--xcresult", commands)
+        self.assertIn("model-tests.lcov", commands)
+        self.assertIn("store-tests.lcov", commands)
+        self.assertIn("full-tests", jobs["required-tests"]["needs"])
+        self.assertIn("full-tests", jobs["required-simulator-build"]["needs"])
         uploads = [step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@")]
-        gate, compact, diagnostics = uploads
+        compact, diagnostics = uploads
         directory = "${{ env.IOS_TEST_REPORT_DIR }}/"
-        self.assertEqual(gate["with"]["path"], directory + "shard-coverage.json")
-        self.assertEqual(gate["with"]["if-no-files-found"], "error")
         self.assertEqual(compact["if"], "${{ !cancelled() && env.IOS_TEST_REPORT_DIR != '' }}")
         self.assertEqual(set(compact["with"]["path"].splitlines()), {
-            directory + name for name in ("summary.json", "executed-tests.json", "shard-coverage.json",
-                                          "ios-timings.tsv", "xcode-version.txt", "runtime.txt")
+            directory + name for name in ("summary.json", "executed-tests.json", "coverage.json",
+                                          "coverage.md", "*.lcov", "ios-timings.tsv",
+                                          "xcode-version.txt", "runtime.txt")
         })
         self.assertEqual(diagnostics["with"]["path"], directory)
         self.assertEqual(diagnostics["if"],

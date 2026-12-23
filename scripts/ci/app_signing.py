@@ -15,6 +15,20 @@ TARGET = "GameJournal"
 APP_TYPE = "com.apple.product-type.application"
 PREVIEW_BUNDLE = "app.luis.GameJournal.preview"
 FIREBASE_PLIST = "GoogleService-Info.plist"
+CATALOG_ENDPOINT = "https://api.luis.app/api/board-games"
+
+# Firebase's default factory registers itself at load time and selects the
+# debug provider on Simulator. Distributed builds set their own factory.
+DISTRIBUTION_EXCLUSIONS = (
+    "EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m "
+    "FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift"
+)
+
+
+def verify_catalog_binary(binary):
+    if (CATALOG_ENDPOINT.encode() not in binary or b"X-Firebase-AppCheck" not in binary
+            or b"api.theboardgamedb.com" in binary or b"AppCheckDebugProvider" in binary):
+        raise ValueError("Require the authenticated catalog client without direct or debug providers.")
 
 
 def scoped_settings(project, configuration, values, resource=None):
@@ -99,26 +113,24 @@ def temporary_app_settings(source, configuration, values, *, resource=None):
         replace_project(path, original, mode)
 
 
-def archive_preview(source, team, profile, build, bundle, archive, derived, catalog_dir=None):
+def archive_preview(source, team, profile, build, bundle, archive, derived, catalog_dir):
     settings = dict(signing_values(team, profile, build), PRODUCT_BUNDLE_IDENTIFIER=bundle,
                     INFOPLIST_KEY_CFBundleDisplayName="Ledger Preview")
-    catalog = Path(catalog_dir) if catalog_dir else None
-    resource = None
-    if catalog:
-        if bundle != PREVIEW_BUNDLE:
-            raise ValueError("The authenticated Preview catalog requires the dedicated Preview bundle.")
-        resource = catalog / FIREBASE_PLIST
-        settings.update(
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS="$(inherited) LEDGER_ATTESTED_CATALOG",
-            CODE_SIGN_ENTITLEMENTS=str(catalog / "Preview.entitlements"),
-            ICLOUD_CONTAINER_IDENTIFIER="iCloud." + bundle,
-            INFOPLIST_FILE=str(catalog / "PreviewInfo.plist"),
-        )
+    catalog = Path(catalog_dir)
+    if bundle != PREVIEW_BUNDLE:
+        raise ValueError("The authenticated Preview catalog requires the dedicated Preview bundle.")
+    resource = catalog / FIREBASE_PLIST
+    settings.update(
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS="$(inherited)",
+        CODE_SIGN_ENTITLEMENTS=str(catalog / "Preview.entitlements"),
+        ICLOUD_CONTAINER_IDENTIFIER="iCloud." + bundle,
+        INFOPLIST_FILE=str(catalog / "PreviewInfo.plist"),
+    )
     with temporary_app_settings(source, "Release", settings, resource=resource):
         subprocess.run([
             "xcodebuild", "-quiet", "-project", str(Path(source) / PROJECT), "-scheme", TARGET,
             "-sdk", "iphoneos", "-destination", "generic/platform=iOS", "-configuration", "Release",
-            "-derivedDataPath", derived, "-archivePath", archive, "-disableAutomaticPackageResolution", "archive",
+            "-derivedDataPath", derived, "-archivePath", archive, "-disableAutomaticPackageResolution", DISTRIBUTION_EXCLUSIONS, "archive",
         ], check=True)
 
 

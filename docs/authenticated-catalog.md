@@ -1,9 +1,14 @@
-# Authenticated catalog rollout
+# Authenticated catalog
 
-Keep the shared schemes and downloads keyless until the checks below pass.
+Signed iPhone releases use App Attest. Shared Simulator downloads use direct lookups without Firebase configuration.
 Use synthetic journals for verification. The app sends the search to
 `POST https://api.luis.app/api/board-games` with `X-Firebase-AppCheck`.
 There is one URL for all builds. No staging deployment is needed.
+
+Distribution builds exclude the Firebase SDK debug providers and its default
+factory, which otherwise selects a debug provider on Simulator. Signed apps
+install the App Attest factory explicitly. The archive and Simulator packaging
+checks reject binaries that still contain the debug provider.
 
 ## Set up the registrations and backend
 
@@ -31,7 +36,7 @@ There is one URL for all builds. No staging deployment is needed.
 | --- | --- | --- |
 | Production Release on iPhone | `app.luis.GameJournal` | App Attest |
 | Ledger Preview Release on iPhone via TestFlight | `app.luis.GameJournal.preview` | App Attest |
-| Private Debug run on iOS Simulator | `app.luis.GameJournal.preview` | Debug, with the second opt-in below |
+| Private Debug run on iOS Simulator | `app.luis.GameJournal.preview` | Debug, with the local opt-in below |
 
 Use an unshared build configuration outside the repository. Set
 `LEDGER_FIREBASE_CONFIG_DIR` to an absolute directory containing these paths.
@@ -54,8 +59,6 @@ backend allowlist independently of the copied file.
 | `LEDGER_FIREBASE_PREVIEW_APP_ID` | Full Firebase Apple app ID for Preview |
 | `LEDGER_FIREBASE_PRODUCTION_APP_ID` | Distinct full Apple app ID for production in the same project |
 
-Set `SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) LEDGER_ATTESTED_CATALOG`
-only for the authorized build. Preserve inherited conditions for Swift packages.
 Missing or mismatched configuration, unsupported App Attest or rejected proof
 leaves online search unavailable. Local suggestions and manual saves remain
 available. There is no keyless retry.
@@ -63,7 +66,7 @@ available. There is no keyless retry.
 ## Live checks, in order
 
 1. **Private Simulator.** Use Debug, an iOS Simulator and the Preview bundle ID.
-   Append `LEDGER_LOCAL_CATALOG_DEBUG` to the conditions above in this local
+   Append `LEDGER_LOCAL_CATALOG_DEBUG` to `SWIFT_ACTIVE_COMPILATION_CONDITIONS` in this local
    build only. Use a fresh journal with synthetic entries and leave UI test
    fixtures off so the app uses the live transport. Start one search to
    initialize Firebase. In a private Xcode console, take the SDK-generated
@@ -83,7 +86,7 @@ available. There is no keyless retry.
    and App Attest registration. Repeat the search, selection and reopen checks
    and verify backend acceptance for Preview using App Attest. Check offline
    recent titles, a typed save and reopening it without a network connection.
-   Keep production opt-in off until these checks pass, then verify the production
+   Repeat these checks with the production
    registration on a supported iPhone before wider distribution.
 
 Stop on 429 and honor `Retry-After`. Check cooldowns and proof failures with
@@ -92,3 +95,37 @@ queries, identifiers, headers, tokens, keys and response bodies out of reports.
 Monitor upstream 429s per actual BGDB attempt by operation using
 `board_game_provider_request`, excluding rejected auth, cache hits and
 cooldowns. Keep [consent-gated app diagnostics](product-analytics.md) separate.
+
+## Updating Firebase with SwiftPM
+
+Firebase 13.3.0 supports iOS 15 and later and requires Xcode 26.2 or
+later (Swift 6.2.3 or later). The app targets iOS 17 and uses FirebaseCore
+and FirebaseAppCheck through SwiftPM with the default package traits.
+The SDK's Simulator debug token lookup applies only to the debug provider.
+Keep that provider behind the existing local Simulator flags. Signed device
+releases must continue to use App Attest for authenticated search.
+
+Dependabot groups the Firebase graph separately from PostHog. If a grouped
+update leaves incompatible pins, start from a clean checkout of main, change
+the exact Firebase version in GameJournal.xcodeproj/project.pbxproj and
+regenerate the complete lockfile with Xcode from the repository root.
+
+```sh
+lock=GameJournal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+rm "$lock"
+xcodebuild -resolvePackageDependencies -project GameJournal.xcodeproj -scheme GameJournal
+git diff -- "$lock"
+xcodebuild -project GameJournal.xcodeproj -scheme GameJournal \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  -configuration Release -disableAutomaticPackageResolution \
+  'EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift' \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+```
+
+Review all revisions before submitting the project and lockfile together.
+For Firebase 13.3.0 the other changed pins are Abseil 1.2025051202.0,
+gRPC 1.83.1, GoogleAppMeasurement 13.2.0, AppCheck 12.1.0 and
+GoogleAdsOnDeviceConversion 3.8.0. PostHog remains at the base branch’s 4.6.0.
+After the combined update lands, close any remaining superseded dependency
+PRs (#268–271). Verify both signed app identities and catalog search on
+devices, including manual entry when offline.

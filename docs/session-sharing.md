@@ -56,9 +56,19 @@ As a guest, accept the invitation and confirm your suggested row in the recap. I
 
 **Withdraw request** is available while you wait. Stopping participation also withdraws a pending guest request. Once connected, either person can disconnect separately. The original sender can **Approve** or **Decline** in **Inbox → Pending**. The same pending request appears in **Sharing connections** and on the session. Approval lets the sender select the saved player in **Invite to session**. It leaves all invitations, recap access and stats choices unchanged. If both people ask at once, the sender’s request takes priority and the guest still chooses whether to connect. A second request cannot approve the first.
 
-A link icon and **Connected for sharing** identify the confirmed player in recent results and search. The badge works without Contacts. Selecting a row and saving the session leave access unchanged. Ledger checks the connection again before creating an invitation. If it changed, reselect the player and review the recipient again.
+A link icon and **Connected for sharing** identify the confirmed player in recent results and search. The badge works without Contacts. A connection alone never sends a game. Ledger checks the connection again before creating an invitation. If it changed, reselect the player and review the recipient again.
 
 Either person can disconnect in **Me → Settings → Sharing connections**. This leaves recap access and stats choices alone. The sender can ask again on an eligible accepted invitation or select the player in a new session, enter their email and ask after acceptance. Reconnecting requires fresh consent. Revoking the original invitation or removing the proposed player ends the connection on refresh.
+
+## Automatic recaps
+
+Automatic sharing starts off for each connection and works in one direction. The person who logs the game can offer it once from **Inbox → Suggestions**, without a badge. **Dismiss** leaves the manual offer in **Me → Sharing connections**. An offer creates an empty, private, read-only feed for that guest. It stays pending until the guest chooses **Accept** or **Decline** in Inbox, or the sender taps **Cancel offer**. Connecting or accepting a single recap does not enable the feed.
+
+When logging a new game, including **Play Again**, check **Share this recap** above Save. Tap a name to skip that player or turn the switch off for this game. The button shows the number of selected recipients. Each person receives only their own copy of the recap with the game, date, names, final scores and winners. Notes, ratings, photos and the delivery list remain private. Only a verified, connected player in this game can be a recipient. If access cannot be verified, save the game and use **Invite to session**.
+
+The journal saves locally before delivery. An unconfirmed delivery appears on the saved game. **Retry sharing** rechecks the original recipients. It never adds later connections. On the other side, **Inbox → New recaps** lets the guest open the read-only recap or mark it read. Read status is local to the device. The separate **Count in my stats** decision is still required.
+
+Use **Me → Sharing connections** to stop sending or receiving future recaps, or disconnect. Neither action removes past recaps. To withdraw a previously shared game, use **Remove access** for that player under **Automatic recaps** on the saved game. Corrections update existing copies. Removing the nominated entry or deleting the game withdraws the corresponding copies on refresh. Reconnecting needs a fresh offer and acceptance.
 
 ## Photos and accepted sessions
 
@@ -142,6 +152,14 @@ A guest writes one change-tagged `match-` record per participant in the existing
 
 The host checks the CloudKit writer against the currently accepted private read-only participant and verifies the local session, private source, published row and offer. At approval or decline the host fetches the request again, then saves the share, source and affected roots together with change-tag checks. Concurrent assignments must refresh after a conflict. The public request and the owner’s private transaction are in separate databases. Test simultaneous withdrawal and approval with two signed accounts.
 
+### Automatic delivery boundaries
+
+The owner saves a dismissal or consent binding in the original unshared nomination. The original recap carries only an optional `automaticOffer` with a fresh nonce and restricted iCloud URL. Its target is a new fieldless `LedgerSharingConnection` root shared with one specified read-only participant. The root name binds the nonce to the original nomination, participant and connection generation. Each feed has its own encrypted `LedgerConnectionSignal` reply scope using the existing creator and last-writer checks. The sender requires both CloudKit acceptance and an affirmative in-app reply. A guest stop records withdrawal while preserving the receipt needed for earlier recaps. Neither side relies on push, a public URL or an additional server.
+
+Each opted-in guest gets a separate `LedgerSharedRecap` child under that guest’s feed. The app rechecks the single participant, the original connection, the exact entry, the guest signal and the account before publishing. A change-tagged, unshared `LedgerSharedRecapSource` sibling per owner, session and guest records the binding and source versions. The child and stamp are saved atomically. A revoked stamp prevents delayed retries from adding a child back. Corrections preserve the participation proposal and share-specific row tokens. A change in audience requires a new offer. Refresh and reopening validate the current read-only participant, feed and matching receipt before displaying the child.
+
+Use the record types and permissions listed below. Both users need a compatible build. The owner’s private transaction and the guest’s public signal are separate CloudKit operations. Verify concurrent withdrawal during a send on signed devices. The earlier two-account Preview experiment did not validate this implementation or third-account isolation.
+
 ### CloudKit setup and signed checks
 
 Prepare and verify these fields separately in the Preview and release containers. The app uses the existing `JournalCloudContainer` setting. Preview uses `iCloud.app.luis.GameJournal.preview` and the release uses `iCloud.app.luis.GameJournal`. Each needs its own schema, including the applicable Development or Production environment.
@@ -189,6 +207,14 @@ Use synthetic games, names, scores, notes, and photos. Record the build, CloudKi
 1. On A, invite B to a game with two same-name co-players and a separate suggested row for B. On B, link one co-player to the second of two same-name saved players. Start creating the other and cancel. Check the Players list, then confirm creation and leave a fourth player unlinked. Verify A sees no private changes.
 2. Verify B gets no credit until confirming participation. Check the logged and shared split, reaccept the same invitation twice, then enable private sync on a second B device. Verify one contribution for each linked player and one copy of each newly saved player. Relink and unlink on either device and check both after sync.
 3. Reorder and rescore on A, then remove one linked row. Verify B retains credit only for the remaining link. Test removal on B, reacceptance and renewed participation, then revoke from A. Verify B’s independent logs and saved players survive, including any same-day match reviewed separately.
+
+## Automatic sharing checks with signed accounts
+
+1. Use synthetic games with notifications denied and journal sync off. Connect owner A and guest B. Dismiss the quiet suggestion and check a second A device. Send an offer manually, refresh B twice, decline and confirm neither device enables delivery. Repeat with cancellation while B is reviewing, then accept a fresh offer.
+2. Log one game with B skipped, one with sharing off and one with sharing on while B is closed. Include private notes and a photo. Interrupt the response and retry. Verify one new read-only recap on B, no per-game acceptance, no notes or images and no stats change until B confirms the row.
+3. Check unrelated account C before inviting it. Try the restricted offer URL and direct reads of B’s feed, child and private source as C. Verify denial. Establish a separate connection with C, accept separately, and test games for B only, C only and both. Inspect each shared hierarchy for the expected audience and payload.
+4. Correct the score and reorder entries. Confirm one updated play after participation. Remove B’s access to that game while B is offline, then reconnect and check that B’s open view and stats update while C retains access. Retry from a stale A device. The withdrawn game must stay withdrawn.
+5. Stop future sharing on each side in separate runs, disconnect and revoke the original connection. Verify past recaps survive, new games stay private, an older device cannot restore consent, and one-off invitations still work. Check simultaneous cancellation, acceptance, opt-out and Save from separate devices, and switch accounts during each operation.
 
 ## Two-account connection checks
 

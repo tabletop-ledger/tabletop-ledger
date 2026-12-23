@@ -159,13 +159,17 @@ extension EnvironmentValues {
     private(set) var route: SessionRoute?
     var column = NavigationSplitViewColumn.sidebar
 
-    func open(_ route: SessionRoute) {
+    private(set) var entry: DetailEntry = .unknown
+
+    func open(_ route: SessionRoute, entry: DetailEntry = .history) {
+        self.entry = entry
         self.route = route
         column = .detail
     }
 
     func reconcile(with routes: [SessionRoute]) {
         if let route, routes.contains(route) { return }
+        entry = .unknown
         route = routes.first
         if route == nil { column = .sidebar }
     }
@@ -244,7 +248,7 @@ struct JournalTabs: View {
                 .tabItem { Label("Me", systemImage: "person.crop.circle") }
                 .tag(Tab.profile)
         }
-        .environment(\.openSavedSession) { showSession(.session($0)) }
+        .environment(\.openSavedSession) { showSession(.savedSession($0)) }
         .alert("Session invitation", isPresented: Binding(
             get: { link.invitation != nil && accepting == nil && !syncOffer.isPresenting },
             set: { if !$0 { link.invitation = nil } }
@@ -284,7 +288,11 @@ struct JournalTabs: View {
     private func showSession(_ route: SessionRoute) {
         if let selection {
             historyPath = []
-            selection.open(route)
+            if case let .savedSession(id) = route {
+                selection.open(.session(id), entry: .afterSave)
+            } else {
+                selection.open(route)
+            }
         } else if historyPath != [route] {
             historyPath = [route]
         }
@@ -298,6 +306,7 @@ struct JournalTabs: View {
     }
 }
 enum SessionRoute: Hashable {
+    case savedSession(UUID)
     case session(UUID, keepsNavigationAfterEdit: Bool = false)
     case sharedSession(String)
     case allSessions, allSharedSessions
@@ -306,10 +315,14 @@ enum SessionRoute: Hashable {
     case players(window: Range<Date>)
     case player(Player, window: Range<Date>? = nil)
 
-    @MainActor @ViewBuilder var destination: some View {
+    @MainActor var destination: some View { destination(entry: .history) }
+
+    @MainActor @ViewBuilder func destination(entry: DetailEntry) -> some View {
         switch self {
+        case .savedSession(let id):
+            SessionDetail(sessionID: id, entry: .afterSave).postHogScreenView("Session Detail")
         case .session(let id, let keepsNavigationAfterEdit):
-            SessionDetail(sessionID: id, keepsNavigationAfterEdit: keepsNavigationAfterEdit).postHogScreenView("Session Detail")
+            SessionDetail(sessionID: id, entry: entry, keepsNavigationAfterEdit: keepsNavigationAfterEdit).postHogScreenView("Session Detail")
         case .sharedSession(let id):
             ReceivedSessionView(id: id)
         case .allSessions, .allSharedSessions:
@@ -360,7 +373,7 @@ struct HistoryView: View {
                 } detail: {
                     NavigationStack {
                         if let route = selection.route {
-                            route.destination
+                            route.destination(entry: selection.entry)
                                 .navigationDestination(for: SessionRoute.self) { $0.destination }
                         } else {
                             ContentUnavailableView("No session selected", systemImage: "dice",
@@ -467,9 +480,9 @@ struct HistoryView: View {
         self.savedSession = nil
         if let selection {
             path = []
-            selection.open(.session(savedSession.id))
+            selection.open(.session(savedSession.id), entry: .afterSave)
         } else {
-            path = [.session(savedSession.id)]
+            path = [.savedSession(savedSession.id)]
         }
         if savedSession.shouldOfferSync, !store.syncEnabled, isSelected, !analyticsPromptVisible {
             // On narrower iPads the open History sidebar overlays the saved detail and recovery message.
@@ -910,7 +923,9 @@ struct SessionDetail: View {
     @State private var previewAfterPrompt: SharePreview?
     @State private var sessionToEdit: GameSession?
     @State private var savedSessionID: UUID?
+    @State private var usage = DetailUsage()
     let sessionID: UUID
+    var entry: DetailEntry = .unknown
     var keepsNavigationAfterEdit = false
     var playerRequestID: String?
     private var session: GameSession? { store.data.sessions.first { $0.id == sessionID } }
@@ -934,6 +949,7 @@ struct SessionDetail: View {
                         }
                         HostPlayerRequests(sessionID: sessionID, requestID: playerRequestID)
                         OwnerSessionSharingRow(session: session) { requestPreview(.invite) }
+                        AutomaticAccess(session: session)
                         if !session.expansions.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
                                 Label("Expansions played", systemImage: "square.3.layers.3d.top.filled")
@@ -993,6 +1009,9 @@ struct SessionDetail: View {
                     .frame(maxWidth: .infinity)
                 }
                 .accessibilityIdentifier("session-detail-scroll")
+                .onChange(of: entry, initial: true) { _, entry in
+                    if let event = usage.appear(entry) { store.analytics.capture(event) }
+                }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {

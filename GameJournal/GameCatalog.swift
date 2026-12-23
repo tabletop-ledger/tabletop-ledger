@@ -152,7 +152,9 @@ final class BGDBClient {
     }
 
     enum Route {
+        #if !os(iOS) || targetEnvironment(simulator)
         case keyless
+        #endif
         case backend(token: @MainActor (_ forcingRefresh: Bool) async throws -> String)
     }
 
@@ -170,7 +172,14 @@ final class BGDBClient {
         return false
     }
 
-    init(route: Route = .keyless, now: @escaping () -> Date = Date.init,
+    #if !os(iOS) || targetEnvironment(simulator)
+    convenience init(now: @escaping () -> Date = Date.init,
+                     report: @escaping (CatalogFailure) -> Void, send: @escaping Transport) {
+        self.init(route: .keyless, now: now, report: report, send: send)
+    }
+    #endif
+
+    init(route: Route, now: @escaping () -> Date = Date.init,
          report: @escaping (CatalogFailure) -> Void, send: @escaping Transport) {
         self.route = route
         self.now = now
@@ -179,8 +188,7 @@ final class BGDBClient {
     }
 
     static func live(consent: AnalyticsConsent?) -> BGDBClient {
-        // No checked-in build enables this. Selecting a route is independent of proof availability.
-        #if os(iOS) && LEDGER_ATTESTED_CATALOG
+        #if os(iOS) && (!targetEnvironment(simulator) || (DEBUG && LEDGER_LOCAL_CATALOG_DEBUG))
         let route = Route.backend(token: CatalogAppCheck.token)
         #else
         let route = Route.keyless
@@ -212,6 +220,7 @@ final class BGDBClient {
 
     private func request(for key: String, endpoint: CatalogFailure.Endpoint) async throws -> URLRequest? {
         switch (route, endpoint) {
+        #if !os(iOS) || targetEnvironment(simulator)
         case (.keyless, .game):
             guard let url = URL(string: "https://api.theboardgamedb.com/v1/games/\(key)") else { return nil }
             return URLRequest(url: url)
@@ -222,6 +231,7 @@ final class BGDBClient {
             components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
             guard let url = components.url else { return nil }
             return URLRequest(url: url)
+        #endif
         case (.backend(let token), _):
             let body: [String: String]
             switch endpoint {

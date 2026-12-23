@@ -9,10 +9,9 @@ import re
 import subprocess
 from xml.parsers.expat import ExpatError
 
+from app_signing import CATALOG_ENDPOINT as ENDPOINT, verify_catalog_binary
 from testflight_inputs import APP
 
-FLAG = "LEDGER_ATTESTED_CATALOG"
-ENDPOINT = "https://api.luis.app/api/board-games"
 PLIST = "GoogleService-Info.plist"
 PREPARED = "testflight-production-firebase.plist"
 ATTEST = "com.apple.developer.devicecheck.appattest-environment"
@@ -72,9 +71,8 @@ def internal_only(intent):
 
 
 def check_rollout(intent):
-    """An older reservation without catalog metadata is always keyless."""
     env = os.environ
-    manual = env.get("LEDGER_CATALOG_INTERNAL_ONLY") == "true"
+    manual = env.get("TESTFLIGHT_INTERNAL_ONLY") == "true"
     if manual and ("week" in intent or env.get("TESTFLIGHT_RELEASE_CANDIDATE") == "true"
                    or env.get("GITHUB_EVENT_NAME") != "workflow_dispatch"
                    or env.get("GITHUB_WORKFLOW_REF") !=
@@ -82,23 +80,21 @@ def check_rollout(intent):
         raise ValueError("Use a direct Production TestFlight dispatch on main for the Internal Only smoke test.")
     approved = env.get("LEDGER_CATALOG_APPROVED_SHA256", "")
     catalog = intent.get("catalog")
-    if catalog is not None and (
+    if (
         not isinstance(catalog, dict) or set(catalog) != {"firebase_sha256", "internal_only"}
         or not isinstance(catalog["firebase_sha256"], str)
         or not re.fullmatch(r"[a-f0-9]{64}", catalog["firebase_sha256"])
     ):
-        raise ValueError("Invalid production catalog provenance.")
+        raise ValueError("Missing or invalid production catalog provenance for the approved rollout.")
     if (internal_only(intent) is not manual
-            or (not manual and (catalog or {}).get("firebase_sha256", "") != approved)):
-        raise ValueError("Catalog mode or Firebase configuration differs from the approved rollout. "
+            or (not manual and catalog["firebase_sha256"] != approved)):
+        raise ValueError("Export audience or Firebase configuration differs from the approved rollout. "
                          "Restore the reserved configuration or wait for a new reservation.")
 
 
 def plan_catalog():
     encoded = os.environ.pop("LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64", "")
-    manual = os.environ.get("LEDGER_CATALOG_INTERNAL_ONLY") == "true"
-    if not manual and not os.environ.get("LEDGER_CATALOG_APPROVED_SHA256"):
-        return None, None
+    manual = os.environ.get("TESTFLIGHT_INTERNAL_ONLY") == "true"
     try:
         data = base64.b64decode("".join(encoded.split()), validate=True)
     except ValueError:
@@ -111,13 +107,13 @@ def plan_catalog():
 
 
 def check_baseline(configuration, settings):
-    # Production always starts from the unflagged app Release configuration.
+    # Production always starts from the app Release configuration.
     conditions = settings.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", "").split()
     conditions += re.findall(r"(?:^|\s)-D\s*(\w+)", settings.get("OTHER_SWIFT_FLAGS", ""))
     debug = any(name == "DEBUG" or ("DEBUG" in name and name.startswith(("LEDGER_", "FIREBASE_")))
                 for name in conditions)
-    if configuration != "Release" or FLAG in conditions or debug:
-        raise ValueError("Use the unflagged, non-debug Release configuration as the production archive baseline.")
+    if configuration != "Release" or debug:
+        raise ValueError("Use the non-debug Release configuration as the production archive baseline.")
 
 
 def client_bindings(root):
@@ -134,17 +130,14 @@ def client_bindings(root):
 
 
 def require_client(root):
-    # A compiler define is a no-op on source predating the authenticated client.
-    if not any(re.search(r"(?m)^\s*#(?:if|elseif)\b.*\bLEDGER_ATTESTED_CATALOG\b", path.read_text())
+    if not any(re.search(r"(?m)^\s*let route = Route.backend\(token: CatalogAppCheck\.token\)", path.read_text())
                for path in (root / "GameJournal").rglob("*.swift")):
-        raise ValueError("This source lacks the authenticated catalog client. Complete #175 and verify #176 first.")
+        raise ValueError("This source lacks the authenticated catalog client.")
     client_bindings(root)
 
 
 def prepare_archive(intent, settings, scratch):
     check_rollout(intent)
-    if not intent.get("catalog"):
-        return None
     if intent["configuration"] != "Release" or intent["bundle"] != APP:
         raise ValueError("The authenticated production catalog requires the Release app target.")
     require_client(Path.cwd())
@@ -163,7 +156,7 @@ def prepare_archive(intent, settings, scratch):
     entitlements[ATTEST] = "production"
     path = scratch / "GameJournal.entitlements"
     path.write_bytes(plistlib.dumps(entitlements))
-    settings.update(SWIFT_ACTIVE_COMPILATION_CONDITIONS=f"$(inherited) {FLAG}", CODE_SIGN_ENTITLEMENTS=str(path))
+    settings.update(SWIFT_ACTIVE_COMPILATION_CONDITIONS="$(inherited)", CODE_SIGN_ENTITLEMENTS=str(path))
     return resource
 
 
@@ -183,16 +176,10 @@ def verify_firebase(app, info, intent):
 
 def verify_catalog(app, info, intent, *, exported=False):
     executable = app / info["CFBundleExecutable"]
-    if intent.get("catalog"):
-        verify_firebase(app, info, intent)
-        binary = executable.read_bytes()
-        if ENDPOINT.encode() not in binary or b"X-Firebase-AppCheck" not in binary:
-            raise ValueError("Missing the shared catalog endpoint or App Check header in the production executable.")
-    elif any(app.rglob(PLIST)):
-        raise ValueError("A keyless production app must not contain GoogleService-Info.plist.")
-
-    # Both keyless and authenticated archives must retain the production
-    # CloudKit container. Distribution export also pins its environment.
+    if not intent.get("catalog"):
+        raise ValueError("Missing production Firebase provenance.")
+    verify_firebase(app, info, intent)
+    verify_catalog_binary(executable.read_bytes())
     # codesign's default display format can be a human-readable dictionary
     # rather than a plist. Request XML for both the archive and the export.
     try:
@@ -208,7 +195,7 @@ def verify_catalog(app, info, intent, *, exported=False):
     if not isinstance(signed, dict):
         raise ValueError("Signed production entitlements must be a plist dictionary.")
     team = os.environ["APPLE_TEAM_ID"]
-    if ((intent.get("catalog") and signed.get(ATTEST) != "production")
+    if (signed.get(ATTEST) != "production"
             or signed.get("get-task-allow", False) is not False
             or signed.get("com.apple.developer.team-identifier") != team
             or signed.get("application-identifier") != f"{team}.{APP}"):
@@ -224,6 +211,6 @@ def verify_catalog(app, info, intent, *, exported=False):
 def describe(intent):
     catalog = intent.get("catalog")
     if not catalog:
-        return "Catalog keyless."
+        raise ValueError("Missing production catalog provenance.")
     audience = "TestFlight Internal Only" if internal_only(intent) else "production"
     return f"Authenticated catalog ({audience}). Firebase SHA-256 `{catalog['firebase_sha256']}`."

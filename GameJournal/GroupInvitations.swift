@@ -39,10 +39,12 @@ struct InvitationGroup: Codable, Equatable {
             var recap = preview
             recap.proposal = nil
             recap.connectionOffer = nil
+            recap.automaticOffer = nil
             recap.connectionReceipt = nil
             if let binding, let suggestion = boundNomination, let row = row(in: session) {
                 recap.proposal = .init(id: suggestion.id, row: row, recipient: binding.recipientKey)
                 recap.connectionOffer = suggestion.connection?.offer
+                recap.automaticOffer = suggestion.automatic?.offer
                 recap.connectionReceipt = suggestion.receipt
             }
             return recap
@@ -126,6 +128,7 @@ struct InvitationGroup: Codable, Equatable {
         }
         guests[index].suggestion?.connection = nomination.connection
         guests[index].suggestion?.receipt = nomination.receipt
+        guests[index].suggestion?.automatic = nomination.automatic
     }
 
     func reservation(for entry: Entry, except guest: Guest) -> Guest? {

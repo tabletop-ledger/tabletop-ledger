@@ -18,15 +18,15 @@ Set up the production CloudKit container and its distribution profile before sig
 | Variable `ASC_INTERNAL_GROUP_ID` | App Store Connect ID of the app's internal TestFlight group |
 | Secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | App Store Connect team API key credentials with access to builds, App Store versions, beta groups, and What to Test, such as an App Manager team key. Store the `.p8` contents as the private-key secret. |
 
-## Roll out authenticated catalog search
+## Authenticated catalog search
 
-Both workflows stay on keyless search when `LEDGER_CATALOG_APPROVED_SHA256` is unset. The only early opt-in is **Production TestFlight → Run workflow → attested_catalog_internal_only** on `main`. This checkbox defaults off. Monday has no smoke-test input. Neither production workflow accepts reusable calls.
+Both workflows require production App Attest. The owner confirmed the public production API works in #178. PR #260 records approval of version 1.0.1. The confirmation did not identify the tested version/build or include a separate backend event or result selection record.
 
 ### Before the first internal build
 
-1. Land the authenticated client from #175 and complete the signed Preview iPhone check in #176. Confirm the shared backend accepts the exact production and Preview App Check identities. Both production paths use `POST https://api.luis.app/api/board-games`. For flagged builds, the planner and archiver require the `LEDGER_ATTESTED_CATALOG` Swift condition and the four `LedgerCatalogFirebase` bindings in the reserved client's `GameJournal/Info.plist`.
+1. Confirm the shared backend accepts the exact production and Preview App Check identities. Both production paths use `POST https://api.luis.app/api/board-games` and require all four `LedgerCatalogFirebase` bindings.
 2. Enable App Attest for `app.luis.GameJournal` and register that Apple app for App Check in the same Firebase project as Preview. Confirm the NoMac production distribution profile supports App Attest and the existing CloudKit container.
-3. Configure these values independently in the protected `testflight-production` environment. Leave approval unset.
+3. Configure these values independently in the protected `testflight-production` environment.
 
 | Environment setting | Value |
 | --- | --- |
@@ -35,20 +35,20 @@ Both workflows stay on keyless search when `LEDGER_CATALOG_APPROVED_SHA256` is u
 | Variable `LEDGER_FIREBASE_PRODUCTION_APP_ID` | Exact production `GOOGLE_APP_ID` from the Firebase console for `app.luis.GameJournal` |
 | Variable `LEDGER_FIREBASE_PREVIEW_APP_ID` | Exact `GOOGLE_APP_ID` for `app.luis.GameJournal.preview` in the same project. It must differ from the production ID. Both production builds need this value. |
 | Secret `LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64` | Base64 of the unmodified `GoogleService-Info.plist` for `app.luis.GameJournal` |
-| Variable `LEDGER_CATALOG_APPROVED_SHA256` | Empty until the iPhone check below passes. Then use the verified build's **Firebase SHA-256** from its job summary. |
+| Variable `LEDGER_CATALOG_APPROVED_SHA256` | Required Firebase digest for daily distributable and Monday builds. Missing or mismatched pins stop delivery. |
 
 Only the planner receives the encoded plist. It checks both Apple app IDs against the project number and matches the production ID, project ID, sender number and bundle to the production plist. For a new archive or retry, it passes the four exact settings and the original plist through a private file on the same runner. Xcode expands those settings in `LedgerCatalogFirebase` on the Release app target. Ship only the production plist. Keep the Preview plist, debug providers and debug tokens out of these jobs. Keep the BGDB provider key on the backend.
 
-Before upload, both workflows check the signed app's bundle and recompute the **Firebase SHA-256** from the four resolved `Info.plist` values and the canonical contents of the bundled `GoogleService-Info.plist`. Missing, unresolved or mismatched values stop delivery. Both repeat the checks on the exported IPA before sending it. Reservations and receipts store only the catalog mode and digest for this configuration. The shipping fingerprint includes both, so keyless, authenticated Internal Only and authenticated production builds stay distinct even at the same commit.
+Before upload, both workflows check the signed app's bundle and recompute the **Firebase SHA-256** from the four resolved `Info.plist` values and the canonical contents of the bundled `GoogleService-Info.plist`. Missing, unresolved or mismatched values stop delivery. Both repeat the checks on the exported IPA before sending it. Reservations and receipts store only the export audience and digest for this configuration. The shipping fingerprint includes both, so Internal Only and distributable builds stay distinct even at the same commit.
 
 ### Verify and promote
 
-1. After #176, run the first flagged production-bundle build through the manual **TestFlight Internal Only** dispatch. Leave approval unset. Confirm **TestFlight Internal Only**, the production bundle, source SHA, version and build in the summary and App Store Connect. This path sets Xcode's internal-only export restriction and checks Apple's build audience before group assignment or reuse. It cannot prepare an App Store candidate.
+1. To verify a configuration change, dispatch **Production TestFlight** with `internal_only=true` from `main`. Verify the bundle, source SHA, build and restricted audience in App Store Connect. Monday builds cannot use this option.
 2. Install that build on a real iPhone. With synthetic journal data and an uncached title, correlate a fresh search with a successful Vercel `board_game_provider_request` event for search. Select the returned result, save, reopen and check the linked game and year. In airplane mode, enter a title manually, save it and reopen it.
 3. Check the authenticated client's controlled failure tests for rejected proof, HTTP 401/403, 429 with Retry-After, an outage and a transport error. Confirm no request goes to the direct keyless endpoint, cooldown applies and local suggestions and manual saving still work. Avoid inducing failures in production. A green build or Simulator test alone cannot establish attestation.
-4. After those checks pass, record the exact tested build and commit. Set `LEDGER_CATALOG_APPROVED_SHA256` to the 64-character lowercase **Firebase SHA-256** from that build. The shipping fingerprint is a separate value. This one change enables normal TestFlight and future Monday candidates. Any change to the production plist or the four settings, including the Preview App ID alone, requires a fresh Internal Only check and approval. A previous plist-only digest cannot approve this configuration. Clear the variable to return future builds to keyless search.
-5. Check both job summaries on the next authorized runs. The signed app must have the pinned plist, shared endpoint and App Check header, and production App Attest for the production team and bundle. A weekly reservation from another catalog mode or digest stops before reuse or selection, even with a receipt. Restore the exact previous configuration to resume that week or wait for the next unreserved week. Never relabel or replace the pinned build to change modes.
-6. Once public production is verified, record the shipped version/build, source SHA, UTC test time, sanitized backend outcome, selectable result, offline save and failure checks in #178. Exclude queries, account or device details, config files, keys, headers and tokens. Do not submit or release as part of testing.
+4. Record the tested build and commit. Pin its 64-character lowercase Firebase SHA-256 in `LEDGER_CATALOG_APPROVED_SHA256`. Changes to either app registration or the production plist require a fresh Internal Only check and approval.
+5. Check both job summaries on the next authorized runs. The signed app must have the pinned plist, shared endpoint and App Check header, and production App Attest for the production team and bundle. A weekly reservation from another export audience or digest stops before reuse or selection, even with a receipt. Restore the exact previous configuration to resume that week or wait for the next unreserved week. Never relabel or replace the pinned build to change modes.
+6. For public production checks, record the shipped version/build, source SHA, UTC test time, sanitized backend outcome, selectable result, offline save and failure checks in #178. Exclude queries, account or device details, config files, keys, headers and tokens. Do not submit or release as part of testing.
 
 ## Build and retry provenance
 
@@ -90,7 +90,17 @@ Dispatch **Monday App Store release candidate** on `main` after confirming produ
 1. Verify the created or reused iOS draft, Pacific week, source SHA, marketing version and build number.
 2. For a new upload, verify the NoMac runner and production signing, then the acknowledged bundle, version and build. A NoMac upload ID identifies the send only. A rerun should report reuse.
 3. Confirm Apple reports the exact iOS build as `VALID`, unexpired, eligible for App Store use and export compliant. The job checks the same draft and its current selection, attaches the Apple build ID only when empty and reads the relationship back. A matching selection needs no write.
-4. Open **App Store Connect → Tabletop Ledger → Distribution** and compare the iOS draft and selected build with the summary. Verify a second run reuses both. The workflow never submits for App Review or releases the app. Check the existing release mode before any manual submission.
+4. Open **App Store Connect → Tabletop Ledger → Distribution** and compare the iOS draft and selected build with the summary. Verify a second run reuses both. Scheduled and ordinary candidate runs stop at selection. Check the existing release mode before any manual submission.
+
+### Optional App Review pilot
+
+1. On main, dispatch Monday with the selected **review_build** number and **request_submission** unchecked. This checks existing records only. Both the Monday reservation and verified receipt must still be available. The production catalog digest must be approved. Check the summary and complete all Apple metadata, including every localization and the review contact. This pilot excludes apps requiring demo accounts. Apple performs final validation at submission.
+2. Smoke-test that version and build in production TestFlight, including a fresh catalog search. The summary verifies the reserved catalog configuration against the approved digest. It cannot establish on-device attestation.
+3. Only for an agreed pilot, configure **app-review-production** for main with required maintainer review, self-approval prevented and bypass disabled. Keep REVIEW_ASC_KEY_ID, REVIEW_ASC_ISSUER_ID and REVIEW_ASC_PRIVATE_KEY exclusively in this environment. Use a dedicated key with the minimum role for Review Submissions and version updates. Match LEDGER_CATALOG_APPROVED_SHA256 to production. Set the environment variable REVIEW_PILOT to the exact version and build, for example `1.2.3 (42)`. Leave it unset outside the pilot. Never provide these values through repository-wide fallbacks.
+4. Dispatch with that build and **request_submission** checked. Compare the new preflight summary, commit, catalog digest and localized notes to the tested candidate before approving the protected job. Approval authorizes automatic release after Apple review. Reject stale requests promptly because the shared production lock covers the wait. Neither review job archives or uploads.
+5. Repeat the unchecked dispatch to check status. An approved version can still be pending release. Live verification requires the same selected build, distribution state and a matching public US storefront version. This check makes no claim about other regions.
+
+After an interruption, inspect App Review and the release mode first. An incomplete attempt can leave an empty review or automatic release enabled. Resolve empty, unrelated or rejected reviews manually. A fresh approved run can reuse a ready review containing only the exact version. An in-flight submission needs no further writes. Clear REVIEW_PILOT after the trial.
 
 ## Daily App Store version bump
 
@@ -109,12 +119,12 @@ The built-in GitHub token has read-only permissions. Only the PR job mints a sho
 
 ## Confirm delivery
 
-After owner authorization, verify two fresh **Production TestFlight** dispatches from `main` with public catalog approval unset. Use changed shipping inputs when a new upload is needed. A skip verifies reuse only.
+After owner authorization, verify two fresh **Production TestFlight** dispatches from `main`. Use changed shipping inputs when a new upload is needed. A skip verifies reuse only.
 
 | Dispatch | Expected Apple `buildAudienceType` | Catalog |
 | --- | --- | --- |
-| Default | `APP_STORE_ELIGIBLE` | Keyless |
-| `attested_catalog_internal_only=true` | `INTERNAL_ONLY` | Production App Attest with the pinned Firebase digest |
+| Default | `APP_STORE_ELIGIBLE` | Production App Attest with the pinned Firebase digest |
+| `internal_only=true` | `INTERNAL_ONLY` | Production App Attest with the tested Firebase digest |
 
 For each run, compare the NoMac send and Linux summary with **App Store Connect → Tabletop Ledger → TestFlight → iOS Builds**. Record the run link, exact source SHA, bundle, version, reserved number, Apple build ID, audience, processing and compliance status, and confirmed internal group access. Check **What to Test** against the source and shipping fingerprint. The NoMac upload ID identifies only the send. Repeat each dispatch with identical inputs to confirm signing and upload are skipped. Leave public approval unset and do not submit a release.
 

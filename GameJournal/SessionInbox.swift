@@ -58,6 +58,7 @@ struct InboxSnapshot {
     }
 
     var unreadCount: Int { pending.filter(isUnread).count }
+    func isNewRecap(_ item: ReceivedSession) -> Bool { item.feed != nil && !opened.contains(item.id) }
     func isUnread(_ item: PlayerRequest) -> Bool { !opened.contains(item.id) }
     func isUnread(_ item: InboxInvitation) -> Bool { !opened.contains(item.id) }
 

@@ -162,23 +162,23 @@ class PreviewCatalogTests(unittest.TestCase):
             self.assertEqual(info["Existing"], "value")
             self.assertEqual(info["LedgerCatalogFirebase"], PINS)
             self.assertEqual(info["LedgerPreviewCatalogSHA256"], sha)
-            self.assertIs(info[catalog.FLAG], True)
 
             # Simulate Xcode expansion and conversion to a binary plist.
             product = source / "GameJournal.app"
             product.mkdir()
             self.assertEqual(info["LedgerPreviewCatalogConditions"], "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)")
-            info.update(CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
-                        CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions=catalog.FLAG)
+            info.update(CFBundleExecutable="GameJournal", CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
+                        CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions="")
+            (product / "GameJournal").write_bytes(b"https://api.luis.app/api/board-games X-Firebase-AppCheck")
             resource = product / catalog.CONFIG
             config = plistlib.loads((directory / catalog.CONFIG).read_bytes())
             resource.write_bytes(plistlib.dumps(config, fmt=plistlib.FMT_BINARY))
             for change in ({"CFBundleIdentifier": "app.luis.GameJournal"},
                            {"JournalCloudContainer": "iCloud.app.luis.GameJournal"},
-                           {"LedgerPreviewCatalogConditions": "DEBUG " + catalog.FLAG},
-                           {"LedgerPreviewCatalogConditions": "UNRELATED"},
-                           {"LedgerPreviewCatalogConditions": catalog.FLAG + " LEDGER_LOCAL_CATALOG_DEBUG"},
-                           {catalog.FLAG: False}, {"LedgerPreviewCatalogSHA256": "0" * 64}):
+                           {"LedgerPreviewCatalogConditions": "DEBUG"},
+                           {"LedgerPreviewCatalogConditions": "$(UNRESOLVED)"},
+                           {"LedgerPreviewCatalogConditions": "LEDGER_LOCAL_CATALOG_DEBUG"},
+                           {"LedgerPreviewCatalogConditions": 1}, {"LedgerPreviewCatalogSHA256": "0" * 64}):
                 (product / "Info.plist").write_bytes(plistlib.dumps({**info, **change}))
                 with self.assertRaises(ValueError):
                     catalog.verify_archive(product, SIGNED, "TEAM", sha)
@@ -202,8 +202,9 @@ class PreviewCatalogTests(unittest.TestCase):
             app = Path(temp) / "GameJournal.app"
             sha = catalog.prepare(app, root, ENV)
             info = plistlib.loads((app / "PreviewInfo.plist").read_bytes())
-            info.update(CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
-                        CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions=catalog.FLAG)
+            info.update(CFBundleExecutable="GameJournal", CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
+                        CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions="")
+            (app / "GameJournal").write_bytes(b"https://api.luis.app/api/board-games X-Firebase-AppCheck")
             del info["LedgerCatalogFirebase"]
             cases = [info, dict(info, LedgerCatalogFirebase="unresolved")]
             for field in PINS:

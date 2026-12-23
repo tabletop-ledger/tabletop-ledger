@@ -100,7 +100,8 @@ struct SessionPhotoBaseline {
         if existingSession == nil {
             let entry = gameName ?? (creationSource == .playAgain ? .playAgain : .manual(.notSearched))
             analytics.capture(.sessionCreated(source: creationSource, scoreMode: session.scoreFormat,
-                                              gameName: entry, catalogLinked: session.bgdb != nil))
+                                              gameName: entry, catalogLinked: session.bgdb != nil,
+                                              signals: analytics.consent?.signals(for: session)))
         }
         return SavedSession(id: session.id, shouldOfferSync: shouldOffer)
     }
