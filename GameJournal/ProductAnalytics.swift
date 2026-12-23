@@ -214,7 +214,93 @@ struct EditorUsage {
     }
 }
 
+enum DetailEntry: String, CaseIterable {
+    case history, unknown
+    case afterSave = "after_save"
+    case sharedRecap = "shared_recap"
+}
+
+struct ShareCompletion {
+    enum Route { case recap, invitation }
+    private var finished = false
+
+    @MainActor mutating func finish(_ route: Route, sessionID: UUID?, completed: Bool, error: Error?,
+                                    analytics: ProductAnalytics) {
+        guard !finished else { return }
+        finished = true
+        guard completed, error == nil else { return }
+        analytics.capture(route == .recap ? .recapShareCompleted : .inviteShareCompleted)
+        if let sessionID { analytics.consent?.completedShare(of: sessionID) }
+    }
+}
+
+struct DetailUsage {
+    private var openedEntry: DetailEntry?
+
+    mutating func appear(_ entry: DetailEntry) -> ProductEvent? {
+        // The split view can keep the same detail when History selects an automatic open.
+        if let openedEntry {
+            guard entry == .history, openedEntry == .unknown || openedEntry == .afterSave else { return nil }
+        }
+        openedEntry = entry
+        return .sessionOpened(entry)
+    }
+}
+
+enum DistributionChannel: String {
+    case appStore = "app_store"
+    case testFlight = "testflight"
+    case unknown
+
+    init(receiptName: String?) {
+        switch receiptName {
+        case "receipt": self = .appStore
+        case "sandboxReceipt": self = .testFlight
+        default: self = .unknown
+        }
+    }
+}
+
+enum GameRecency: String, CaseIterable {
+    case today, yesterday, older, future, unknown
+
+    init(date: Date, now: Date, calendar: Calendar) {
+        guard date.timeIntervalSinceReferenceDate.isFinite, now.timeIntervalSinceReferenceDate.isFinite,
+              let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
+                                                  to: calendar.startOfDay(for: now)).day else {
+            self = .unknown
+            return
+        }
+        switch days {
+        case 0: self = .today
+        case 1: self = .yesterday
+        case 2...: self = .older
+        default: self = .future
+        }
+    }
+}
+
+enum FirstSaveContext: String, CaseIterable {
+    case accepted = "invite_accepted_before_first_save"
+    case noneObserved = "no_observed_invite"
+    case unknown
+}
+
+struct SaveSignals: Equatable {
+    let hasPhoto: Bool
+    let recency: GameRecency
+    let first: FirstSaveContext?
+
+    var properties: [String: Any] {
+        var result: [String: Any] = ["has_photo": hasPhoto, "game_date_recency": recency.rawValue]
+        result["first_save_context"] = first?.rawValue
+        return result
+    }
+}
+
 enum ProductEvent: Equatable {
+    case sessionOpened(DetailEntry)
+    case firstSessionShare
     case inviteCreated
     case inviteShareCompleted
     case inviteAcceptance(UsageSurface, InviteFailure?)
@@ -228,7 +314,7 @@ enum ProductEvent: Equatable {
     case prompt(UsagePrompt, PromptAction)
     case featureAdoption(FeatureAdoption)
     case profileNameChanged
-    case sessionCreated(source: SessionCreationSource, scoreMode: ScoreFormat, gameName: GameNameEntry, catalogLinked: Bool)
+    case sessionCreated(source: SessionCreationSource, scoreMode: ScoreFormat, gameName: GameNameEntry, catalogLinked: Bool, signals: SaveSignals? = nil)
     case playAgainUsed
     case sessionEditorDiscarded(source: SessionCreationSource, stage: EditorStage? = nil)
     case recapShareCompleted
@@ -267,6 +353,8 @@ struct ProductAnalytics {
 
 extension ProductEvent {
     static let usageFields: [String: [String: [String]]] = [
+        "session_opened": ["entry_point": DetailEntry.allCases.map { $0.rawValue }],
+        "first_session_share": [:],
         "private_invite_created": [:], "private_invite_share_completed": [:], "received_recap_opened": [:],
         "private_invite_acceptance": ["surface": ["inbox", "invite_link"], "outcome": ["accepted", "failed"],
                                       "failure_category": InviteFailure.allCases.map { $0.rawValue }],
@@ -302,10 +390,14 @@ extension ProductEvent {
             (FeatureAdoption.eventName, state.properties)
         case .profileNameChanged:
             ("profile_name_changed", [:])
-        case let .sessionCreated(source, scoreMode, gameName, linked):
+        case let .sessionOpened(entry):
+            ("session_opened", ["entry_point": entry.rawValue])
+        case .firstSessionShare:
+            ("first_session_share", [:])
+        case let .sessionCreated(source, scoreMode, gameName, linked, signals):
             ("session_created", gameName.properties(linked: linked).merging(
                 ["source": source.rawValue, "score_mode": scoreMode.rawValue]
-            ) { _, value in value })
+            ) { _, value in value }.merging(signals?.properties ?? [:]) { _, value in value })
         case .playAgainUsed:
             ("play_again_used", [:])
         case let .sessionEditorDiscarded(source, stage):
@@ -338,6 +430,79 @@ extension ProductEvent {
         case .recapShareCompleted:
             ("recap_share_completed", [:])
         }
+    }
+}
+
+extension ProductEvent {
+    static func sanitized(_ name: String, _ input: [String: Any], channel: DistributionChannel) -> [String: Any]? {
+        let issuedEvents: Set<String> = [
+            FeatureAdoption.eventName, "Application Installed", "Application Updated", "Application Opened",
+            "Application Backgrounded", "$screen", "$exception", "session_created",
+            "session_saved", "play_again_used", "session_editor_discarded",
+            "player_added_to_session", "player_removed_from_session", "session_photo_added",
+            "score_format_changed", "score_category_added", "session_recap_opened",
+            "session_recap_share_tapped", "recap_share_completed", "session_filters_applied", "profile_name_changed"
+        ]
+        guard issuedEvents.contains(name) || ProductEvent.usageFields[name] != nil else { return nil }
+        let keys: Set<String> = [
+            "$lib", "$lib_version", "$app_version", "$app_build", "$os_name", "$os_version",
+            "$screen_name", "from_background", "source", "score_mode", "is_edit", "player_count",
+            "winner_count", "score_format", "score_category_count", "has_photo", "has_notes",
+            "is_new_player", "includes_photo", "filter_count", "operation",
+            "$exception_list", "$exception_level", "$exception_source", "$debug_images"
+        ]
+        var properties = input.filter { keys.contains($0.key) }
+        if ProductEvent.usageFields[name] != nil {
+            properties = ProductEvent.usageProperties(name, input)
+        }
+        if name == FeatureAdoption.eventName {
+            guard let state = FeatureAdoption.sanitizedProperties(input) else { return nil }
+            properties = state
+        }
+        if name == "session_created" {
+            properties = GameNameEntry.sanitizedProperties(input)
+            properties["source"] = (input["source"] as? String).flatMap(SessionCreationSource.init(rawValue:))?.rawValue
+            properties["score_mode"] = (input["score_mode"] as? String).flatMap(ScoreFormat.init(rawValue:))?.rawValue
+            properties["has_photo"] = input["has_photo"] as? Bool
+            properties["game_date_recency"] = (input["game_date_recency"] as? String).flatMap(GameRecency.init(rawValue:))?.rawValue
+            properties["first_save_context"] = (input["first_save_context"] as? String).flatMap(FirstSaveContext.init(rawValue:))?.rawValue
+        }
+        if name == "$exception",
+           let code = input["sync_code"] as? String, JournalSyncDiagnostic(rawValue: code) != nil,
+           let step = input["sync_step"] as? String, JournalSyncStep(rawValue: step) != nil {
+            properties["sync_code"] = code
+            properties["sync_step"] = step
+        }
+        if name == "$exception" {
+            properties.merge(CatalogFailure.sanitizedProperties(input)) { _, validated in validated }
+        }
+        if let exceptions = properties["$exception_list"] as? [[String: Any]] {
+            properties["$exception_list"] = exceptions.map { exception in
+                var redacted = exception.filter { ["type", "mechanism", "stacktrace"].contains($0.key) }
+                redacted["value"] = "Application exception"
+                return redacted
+            }
+        }
+        if let debugImages = properties["$debug_images"] as? [[String: Any]] {
+            properties["$debug_images"] = debugImages.map { image in
+                var sanitized = image
+                if let path = image["code_file"] as? String {
+                    sanitized["code_file"] = (path as NSString).lastPathComponent
+                }
+                return sanitized
+            }
+        }
+        if name == "session_created" || name.hasPrefix("Application ") {
+            let metadata = ["$lib", "$lib_version", "$app_version", "$app_build", "$os_name", "$os_version"]
+            if name.hasPrefix("Application ") {
+                properties = [:]
+                properties["from_background"] = input["from_background"] as? Bool
+            }
+            for key in metadata { properties[key] = input[key] as? String }
+        }
+        properties["$geoip_disable"] = true
+        properties["distribution_channel"] = channel.rawValue
+        return properties
     }
 }
 
@@ -386,59 +551,11 @@ private final class PostHogConsentSink: AnalyticsSink {
         config.surveys = false
         config.errorTrackingConfig.autoCapture = true
         config.setBeforeSend { (event: PostHogEvent) -> PostHogEvent? in
-            let issuedEvents: Set<String> = [
-                FeatureAdoption.eventName, "Application Installed", "Application Updated", "Application Opened",
-                "Application Backgrounded", "$screen", "$exception", "session_created",
-                "session_saved", "play_again_used", "session_editor_discarded",
-                "player_added_to_session", "player_removed_from_session", "session_photo_added",
-                "score_format_changed", "score_category_added", "session_recap_opened",
-                "session_recap_share_tapped", "recap_share_completed", "session_filters_applied", "profile_name_changed"
-            ]
-            guard issuedEvents.contains(event.event) || ProductEvent.usageFields[event.event] != nil else { return nil }
-            let keys: Set<String> = [
-                "$lib", "$lib_version", "$app_version", "$app_build", "$os_name", "$os_version",
-                "$screen_name", "from_background", "source", "score_mode", "is_edit", "player_count",
-                "winner_count", "score_format", "score_category_count", "has_photo", "has_notes",
-                "is_new_player", "includes_photo", "filter_count", "operation",
-                "$exception_list", "$exception_level", "$exception_source", "$debug_images"
-            ]
-            var properties = event.properties.filter { keys.contains($0.key) }
-            if ProductEvent.usageFields[event.event] != nil {
-                properties = ProductEvent.usageProperties(event.event, event.properties)
+            let receipt = Bundle.main.appStoreReceiptURL.flatMap {
+                FileManager.default.fileExists(atPath: $0.path) ? $0.lastPathComponent : nil
             }
-            if event.event == FeatureAdoption.eventName {
-                guard let state = FeatureAdoption.sanitizedProperties(event.properties) else { return nil }
-                properties = state
-            }
-            if event.event == "session_created" {
-                properties.merge(GameNameEntry.sanitizedProperties(event.properties)) { _, validated in validated }
-            }
-            if event.event == "$exception",
-               let code = event.properties["sync_code"] as? String, JournalSyncDiagnostic(rawValue: code) != nil,
-               let step = event.properties["sync_step"] as? String, JournalSyncStep(rawValue: step) != nil {
-                properties["sync_code"] = code
-                properties["sync_step"] = step
-            }
-            if event.event == "$exception" {
-                properties.merge(CatalogFailure.sanitizedProperties(event.properties)) { _, validated in validated }
-            }
-            if let exceptions = properties["$exception_list"] as? [[String: Any]] {
-                properties["$exception_list"] = exceptions.map { exception in
-                    var redacted = exception.filter { ["type", "mechanism", "stacktrace"].contains($0.key) }
-                    redacted["value"] = "Application exception"
-                    return redacted
-                }
-            }
-            if let debugImages = properties["$debug_images"] as? [[String: Any]] {
-                properties["$debug_images"] = debugImages.map { image in
-                    var sanitized = image
-                    if let path = image["code_file"] as? String {
-                        sanitized["code_file"] = (path as NSString).lastPathComponent
-                    }
-                    return sanitized
-                }
-            }
-            properties["$geoip_disable"] = true
+            guard let properties = ProductEvent.sanitized(event.event, event.properties,
+                                                          channel: DistributionChannel(receiptName: receipt)) else { return nil }
             event.properties = properties
             // Profile attribution uses only the SDK's randomly generated
             // installation UUID. This also prevents a crash captured with

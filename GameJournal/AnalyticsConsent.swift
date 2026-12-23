@@ -69,13 +69,52 @@ final class AnalyticsConsent {
         } else {
             let previous = sink
             sink = nil
+            defaults.removeObject(forKey: Self.eligibleKey)
+            defaults.removeObject(forKey: Self.acceptanceKey)
             previous?.stopAndDiscard()
         }
     }
 
     func capture(_ event: ProductEvent) {
         guard isSharing else { return }
+        if case .inviteAcceptance(.inbox, nil) = event { observeAcceptance() }
+        if case .inviteAcceptance(.inviteLink, nil) = event { observeAcceptance() }
         sink?.capture(event)
+    }
+
+    // Only local session keys, never part of an event. Remove on completion
+    // so neither a new recipient nor a different export route can count twice.
+    private static let eligibleKey = "analytics.unsharedCreations"
+    private static let acceptanceKey = "analytics.acceptedBeforeSave"
+    private static let savedKey = "analytics.observedCreation"
+
+    private func observeAcceptance() {
+        if !defaults.bool(forKey: Self.savedKey) {
+            defaults.set(true, forKey: Self.acceptanceKey)
+        }
+    }
+
+    func signals(for session: GameSession, now: Date = Date(), calendar: Calendar = .current) -> SaveSignals? {
+        guard isSharing else { return nil }
+        var eligible = defaults.stringArray(forKey: Self.eligibleKey) ?? []
+        eligible.append(session.id.uuidString)
+        defaults.set(eligible, forKey: Self.eligibleKey)
+        var first: FirstSaveContext?
+        if !defaults.bool(forKey: Self.savedKey) {
+            first = defaults.bool(forKey: Self.acceptanceKey) ? .accepted : .noneObserved
+            defaults.set(true, forKey: Self.savedKey)
+            defaults.removeObject(forKey: Self.acceptanceKey)
+        }
+        return SaveSignals(hasPhoto: !session.photos.isEmpty,
+                           recency: GameRecency(date: session.date, now: now, calendar: calendar), first: first)
+    }
+
+    func completedShare(of id: UUID) {
+        guard isSharing, var eligible = defaults.stringArray(forKey: Self.eligibleKey),
+              let index = eligible.firstIndex(of: id.uuidString) else { return }
+        eligible.remove(at: index)
+        defaults.set(eligible, forKey: Self.eligibleKey)
+        capture(.firstSessionShare)
     }
 
     func captureWriteFailure(_ operation: JournalWriteOperation) {

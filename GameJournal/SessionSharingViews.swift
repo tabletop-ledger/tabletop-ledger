@@ -398,6 +398,7 @@ struct ReceivedSessionView: View {
                             guard !opened else { return }
                             opened = true
                             journal.analytics.capture(.receivedRecapOpened)
+                            journal.analytics.capture(.sessionOpened(.sharedRecap))
                         }
                         if let link = sharing.incomingConnections.first(where: { $0.id == id }) {
                             GuestConnectionPrompt(sharing: sharing, link: link)
