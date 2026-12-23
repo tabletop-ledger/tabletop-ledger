@@ -3,15 +3,15 @@ import FirebaseAppCheck
 import FirebaseCore
 import Foundation
 
-/// Initialized only for an eligible search in a build that explicitly selects the backend.
+/// Initialized only for an eligible search on supported devices or an opted-in local Simulator.
 @MainActor
 enum CatalogAppCheck {
     enum Provider { case appAttest, simulatorDebug }
 
     static var configuration: (provider: Provider, factory: AppCheckProviderFactory)? {
-        #if LEDGER_ATTESTED_CATALOG && DEBUG && targetEnvironment(simulator) && LEDGER_LOCAL_CATALOG_DEBUG
+        #if DEBUG && targetEnvironment(simulator) && LEDGER_LOCAL_CATALOG_DEBUG
         return (.simulatorDebug, AppCheckDebugProviderFactory())
-        #elseif LEDGER_ATTESTED_CATALOG && !DEBUG && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+        #elseif !DEBUG && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
         guard DCAppAttestService.shared.isSupported else { return nil }
         return (.appAttest, AppAttestProviderFactory())
         #else

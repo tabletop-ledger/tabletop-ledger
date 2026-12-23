@@ -1,5 +1,5 @@
 name: iPhone preview
-run-name: 'iPhone preview for PR #${{ inputs.pr_number }} at ${{ inputs.head_sha }} (attested catalog ${{ inputs.attested_catalog }})'
+run-name: 'iPhone preview for PR #${{ inputs.pr_number }} at ${{ inputs.head_sha }}'
 
 on:
   workflow_dispatch:
@@ -12,10 +12,6 @@ on:
         description: Full 40-character SHA of the reviewed PR head
         required: true
         type: string
-      attested_catalog:
-        description: Enable authenticated Board Game DB search with Preview App Attest
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -27,7 +23,6 @@ concurrency:
 
 env:
   PREVIEW_PR_NUMBER: ${{ inputs.pr_number }}
-  PREVIEW_ATTESTED_CATALOG: ${{ toJSON(inputs.attested_catalog) }}
   PREVIEW_HEAD_SHA: ${{ inputs.head_sha }}
   PREVIEW_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
@@ -92,7 +87,6 @@ jobs:
           fi
       - name: Prepare the protected Preview Firebase configuration
         id: catalog
-        if: inputs.attested_catalog
         run: python3 -B scripts/ci/preview_catalog.py prepare
         env:
           LEDGER_FIREBASE_PROJECT_ID: ${{ vars.LEDGER_FIREBASE_PROJECT_ID }}
