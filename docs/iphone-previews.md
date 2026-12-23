@@ -83,7 +83,7 @@ Every signed Preview requires its own Firebase registration and production App A
    debug token to this workflow.
 4. Confirm the shared backend accepts the project number and **exact**
    Preview App Check app ID alongside the separate production registration.
-   Search uses `POST https://api.luis.app/api/board-games`. No staging
+   Search uses `POST https://tabletopledger.com/api/board-games`. No staging
    deployment or endpoint override is needed. Keep the provider key on
    the backend.
 

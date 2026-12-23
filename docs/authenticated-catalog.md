@@ -2,8 +2,13 @@
 
 Signed iPhone releases use App Attest. Shared Simulator downloads use direct lookups without Firebase configuration.
 Use synthetic journals for verification. The app sends the search to
-`POST https://api.luis.app/api/board-games` with `X-Firebase-AppCheck`.
-There is one URL for all builds. No staging deployment is needed.
+`POST https://tabletopledger.com/api/board-games` with `X-Firebase-AppCheck`.
+There is one URL for new signed builds. No staging deployment is needed.
+Before shipping a build with this URL, deploy and verify the API from
+`tabletop-ledger/website` and the legacy compatibility route at
+`https://api.luis.app/api/board-games`. Previously installed builds still use
+the old URL; it must continue to accept authenticated requests without a
+client-side redirect. Do not remove it while those builds remain supported.
 
 Distribution builds exclude the Firebase SDK debug providers and its default
 factory, which otherwise selects a debug provider on Simulator. Signed apps
@@ -17,7 +22,7 @@ checks reject binaries that still contain the debug provider.
    Configure App Attest for both registrations. The signed iPhone builds need
    the matching App ID and App Attest capability, including the production
    App Attest environment for TestFlight and App Store distribution.
-2. Coordinate with the `luisaugusto/api` maintainer before enabling any build.
+2. Coordinate with the `tabletop-ledger/website` maintainer before enabling any build.
    The shared verifier must check the signature, expiration, issuer and
    audience for the expected Firebase project number and allow **only** the two
    exact Firebase app IDs as subjects. Use the full `GOOGLE_APP_ID` strings.

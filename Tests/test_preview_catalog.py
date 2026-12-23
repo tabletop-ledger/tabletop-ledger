@@ -169,7 +169,7 @@ class PreviewCatalogTests(unittest.TestCase):
             self.assertEqual(info["LedgerPreviewCatalogConditions"], "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)")
             info.update(CFBundleExecutable="GameJournal", CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
                         CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions="")
-            (product / "GameJournal").write_bytes(b"https://api.luis.app/api/board-games X-Firebase-AppCheck")
+            (product / "GameJournal").write_bytes(b"https://tabletopledger.com/api/board-games X-Firebase-AppCheck")
             resource = product / catalog.CONFIG
             config = plistlib.loads((directory / catalog.CONFIG).read_bytes())
             resource.write_bytes(plistlib.dumps(config, fmt=plistlib.FMT_BINARY))
@@ -204,7 +204,7 @@ class PreviewCatalogTests(unittest.TestCase):
             info = plistlib.loads((app / "PreviewInfo.plist").read_bytes())
             info.update(CFBundleExecutable="GameJournal", CFBundleIdentifier=catalog.BUNDLE, JournalCloudContainer=catalog.CLOUD,
                         CFBundleDisplayName="Ledger Preview", LedgerPreviewCatalogConditions="")
-            (app / "GameJournal").write_bytes(b"https://api.luis.app/api/board-games X-Firebase-AppCheck")
+            (app / "GameJournal").write_bytes(b"https://tabletopledger.com/api/board-games X-Firebase-AppCheck")
             del info["LedgerCatalogFirebase"]
             cases = [info, dict(info, LedgerCatalogFirebase="unresolved")]
             for field in PINS:

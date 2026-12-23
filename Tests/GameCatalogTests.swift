@@ -479,7 +479,7 @@ extension StoreTests {
             await search.pending?.value
             try check(requests.count == attempt && proofs == attempt, "No client-side POST cache or extra requests")
             let request = requests[attempt - 1]
-            try check(request.url?.absoluteString == "https://api.luis.app/api/board-games" && request.httpMethod == "POST"
+            try check(request.url?.absoluteString == "https://tabletopledger.com/api/board-games" && request.httpMethod == "POST"
                       && request.timeoutInterval == 8 && request.cachePolicy == .reloadIgnoringLocalCacheData,
                       "Only the fixed HTTPS catalog route receives a bounded POST")
             try check(request.allHTTPHeaderFields?.count == 2
@@ -533,7 +533,7 @@ extension StoreTests {
                   "Authenticated reads preserve distinct direct expansions")
         let request = requests[0]
         let body = try JSONDecoder().decode([String: String].self, from: request.httpBody ?? Data())
-        try check(request.url?.absoluteString == "https://api.luis.app/api/board-games" && request.httpMethod == "POST"
+        try check(request.url?.absoluteString == "https://tabletopledger.com/api/board-games" && request.httpMethod == "POST"
                   && request.value(forHTTPHeaderField: "X-Firebase-AppCheck") == "synthetic"
                   && body == ["operation": "expansions", "gameId": base], "Only the selected game ID goes to the backend")
         let malformed = await client.expansions(for: base)
@@ -557,7 +557,7 @@ extension StoreTests {
             }
         }), report: { failures.append($0) }) { request in
             sent += 1
-            guard request.httpMethod == "POST", request.url?.host == "api.luis.app" else {
+            guard request.httpMethod == "POST", request.url?.host == "tabletopledger.com" else {
                 throw Failure(description: "Unexpected fallback")
             }
             switch sent {

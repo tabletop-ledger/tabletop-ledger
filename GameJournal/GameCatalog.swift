@@ -248,7 +248,7 @@ final class BGDBClient {
                 throw URLError(.userAuthenticationRequired)
             }
             if forceRefresh { refreshProof = false }
-            let url = URL(string: "https://api.luis.app/api/board-games")!
+            let url = URL(string: "https://tabletopledger.com/api/board-games")!
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")

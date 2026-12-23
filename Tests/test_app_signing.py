@@ -43,9 +43,10 @@ class ScopedSigningTests(unittest.TestCase):
         self.addCleanup(load.stop)
 
     def test_distribution_excludes_debug_providers_and_direct_access(self):
-        client = b"https://api.luis.app/api/board-games X-Firebase-AppCheck"
+        client = b"https://tabletopledger.com/api/board-games X-Firebase-AppCheck"
         app_signing.verify_catalog_binary(client)
-        for forbidden in (b"api.theboardgamedb.com", b"FIRAppCheckDebugProviderFactory", b"GACAppCheckDebugProvider"):
+        for forbidden in (b"https://api.luis.app/api/board-games", b"api.theboardgamedb.com",
+                          b"FIRAppCheckDebugProviderFactory", b"GACAppCheckDebugProvider"):
             with self.subTest(forbidden=forbidden), self.assertRaises(ValueError):
                 app_signing.verify_catalog_binary(client + forbidden)
 
