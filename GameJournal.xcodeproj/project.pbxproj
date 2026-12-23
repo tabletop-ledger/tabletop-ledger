@@ -95,7 +95,7 @@ AB0000000000000000000015 = {isa = PBXBuildFile; fileRef = AB00000000000000000000
 AB0000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionGallery.swift; sourceTree = "<group>"; };
 AB0000000000000000000014 = {isa = PBXBuildFile; fileRef = AB0000000000000000000005; };
 A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1600; TargetAttributes = {E00000000000000000000001 = {TestTargetID = A00000000000000000000005;};};}; buildConfigurationList = A00000000000000000000008; compatibilityVersion = "Xcode 14.0"; mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000004; projectDirPath = ""; projectRoot = ""; packageReferences = (DA1100000000000000000001,DA1200000000000000000001); targets = (A00000000000000000000005,D00000000000000000000001,E00000000000000000000001); };
-DA1100000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/PostHog/posthog-ios.git"; requirement = {kind = exactVersion; version = 4.5.5; }; };
+DA1100000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/PostHog/posthog-ios.git"; requirement = {kind = exactVersion; version = 4.6.0; }; };
 DA1100000000000000000002 = {isa = XCSwiftPackageProductDependency; package = DA1100000000000000000001; productName = PostHog; };
 DA1100000000000000000003 = {isa = PBXBuildFile; productRef = DA1100000000000000000002; };
 DA1200000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git"; requirement = {kind = exactVersion; version = 12.19.3; }; };
