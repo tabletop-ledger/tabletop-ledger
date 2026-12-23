@@ -27,6 +27,7 @@ ASC = "https://api.appstoreconnect.apple.com"
 GITHUB = "https://api.github.com"
 INTENT = "testflight-intent.json"
 PROVENANCE = "Shipping inputs SHA-256 "
+DEFAULT_WHATS_NEW = "Bug fixes and improvements to make tracking your game nights even better."
 REPOSITORY = "tabletop-ledger/tabletop-ledger"
 TESTFLIGHT_WORKFLOW = ".github/workflows/testflight.yml"
 RELEASE_WORKFLOW = ".github/workflows/monday-release.yml"
@@ -221,6 +222,27 @@ class AppStore:
             raise ValueError(f"Apple has not confirmed build {build_id} on iOS {version}. "
                              f"Check the selection in {self.distribution_link()} and rerun.")
         return "Selected"
+
+    def prepare_release_notes(self, draft):
+        """Fill only blank US English store notes; never overwrite feature notes."""
+        path = f"appStoreVersions/{draft['id']}/appStoreVersionLocalizations"
+        rows = [row for row in self.list(path) if row["attributes"]["locale"] == "en-US"]
+        if len(rows) != 1:
+            report("No unique en-US App Store localization. Complete What's New manually before review.")
+            return
+        row = rows[0]
+        if (row["attributes"].get("whatsNew") or "").strip():
+            report("Preserved existing en-US App Store What's New notes.")
+            return
+        self.write(f"appStoreVersionLocalizations/{row['id']}", {
+            "type": "appStoreVersionLocalizations", "id": row["id"],
+            "attributes": {"whatsNew": DEFAULT_WHATS_NEW},
+        }, method="PATCH")
+        saved = [item for item in self.list(path) if item["id"] == row["id"]]
+        if len(saved) != 1 or saved[0]["attributes"].get("whatsNew") != DEFAULT_WHATS_NEW:
+            raise ValueError("Apple did not confirm the default What's New notes. Check the draft before rerunning.")
+        report(f"Filled blank en-US App Store What's New: {DEFAULT_WHATS_NEW} "
+               "For significant features, replace the generic notes before approving App Review.")
 
     def notes(self, build):
         return next((note for note in self.list(f"builds/{build['id']}/betaBuildLocalizations")
@@ -453,6 +475,7 @@ def confirm_release(store, intent, draft_id, timeout=25 * 60):
         raise ValueError(f"The planned iOS draft {intent['version']} is missing or has changed. "
                          f"Review {store.distribution_link()} and rerun the Monday plan.")
     status = store.select_build(draft, build["id"])
+    store.prepare_release_notes(draft)
     report_release(store, intent, f"{status} Apple-processed build `{build['id']}` on the matching iOS draft", build)
     return build
 
