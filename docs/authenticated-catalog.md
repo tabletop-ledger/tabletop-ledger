@@ -95,3 +95,37 @@ queries, identifiers, headers, tokens, keys and response bodies out of reports.
 Monitor upstream 429s per actual BGDB attempt by operation using
 `board_game_provider_request`, excluding rejected auth, cache hits and
 cooldowns. Keep [consent-gated app diagnostics](product-analytics.md) separate.
+
+## Updating Firebase with SwiftPM
+
+Firebase 13.3.0 supports iOS 15 and later and requires Xcode 26.2 or
+later (Swift 6.2.3 or later). The app targets iOS 17 and uses FirebaseCore
+and FirebaseAppCheck through SwiftPM with the default package traits.
+The SDK's Simulator debug token lookup applies only to the debug provider.
+Keep that provider behind the existing local Simulator flags. Signed device
+releases must continue to use App Attest for authenticated search.
+
+Dependabot groups the Firebase graph separately from PostHog. If a grouped
+update leaves incompatible pins, start from a clean checkout of main, change
+the exact Firebase version in GameJournal.xcodeproj/project.pbxproj and
+regenerate the complete lockfile with Xcode from the repository root.
+
+```sh
+lock=GameJournal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+rm "$lock"
+xcodebuild -resolvePackageDependencies -project GameJournal.xcodeproj -scheme GameJournal
+git diff -- "$lock"
+xcodebuild -project GameJournal.xcodeproj -scheme GameJournal \
+  -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+  -configuration Release -disableAutomaticPackageResolution \
+  'EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift' \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+```
+
+Review all revisions before submitting the project and lockfile together.
+For Firebase 13.3.0 the other changed pins are Abseil 1.2025051202.0,
+gRPC 1.83.1, GoogleAppMeasurement 13.2.0, AppCheck 12.1.0 and
+GoogleAdsOnDeviceConversion 3.8.0. PostHog remains at the base branch’s 4.6.0.
+After the combined update lands, close any remaining superseded dependency
+PRs (#268–271). Verify both signed app identities and catalog search on
+devices, including manual entry when offline.

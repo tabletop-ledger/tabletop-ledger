@@ -82,7 +82,7 @@ jobs:
           xcodebuild -project GameJournal.xcodeproj -scheme GameJournal \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -configuration Release -derivedDataPath build/ci/PreviewSimulatorDerivedData \
-            'EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m' \
+            'EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift' \
             -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           python3 - <<'PY'
           from pathlib import Path
