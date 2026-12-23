@@ -129,16 +129,32 @@ class TestFlightWorkflowTests(unittest.TestCase):
                          monday["jobs"]["candidate"]["if"])
         self.assertIs(monday["on"]["workflow_dispatch"]["inputs"]["request_submission"]["default"], False)
         preflight, submit = (monday["jobs"][name] for name in ("preflight", "submit"))
-        self.assertTrue(preflight["if"].startswith(upload["if"].split("(github.event_name")[0]))
-        self.assertIn("github.event_name == 'workflow_dispatch'", preflight["if"])
+        self.assertEqual(preflight["needs"], ["candidate", "confirm"])
+        self.assertIn(upload["if"].split("(github.event_name")[0].strip(), preflight["if"])
+        for guard in ("always() && !cancelled()", "github.event_name == 'workflow_dispatch'",
+                      "github.event_name == 'schedule' && vars.REVIEW_ENABLED == 'true'",
+                      "needs.candidate.result == 'success' && needs.confirm.result == 'success'",
+                      "needs.candidate.result == 'skipped' && needs.confirm.result == 'skipped'",
+                      "needs.candidate.outputs.intent != ''", "(inputs.review_build || inputs.request_submission)"):
+            self.assertIn(guard, preflight["if"])
+        self.assertEqual(preflight["steps"][-1]["env"]["REVIEW_CANDIDATE_INTENT"],
+                         "${{ needs.candidate.outputs.intent }}")
+        self.assertEqual(preflight["steps"][-1]["env"]["REVIEW_BUILD"], "${{ inputs.review_build }}")
+        self.assertEqual(preflight["outputs"], {"digest": "${{ steps.review.outputs.digest }}",
+                                               "build": "${{ steps.review.outputs.build }}"})
         self.assertEqual(preflight["environment"], "testflight-production")
         self.assertEqual(submit["environment"], "app-review-production")
         self.assertEqual(submit["steps"][-1]["env"]["REVIEW_ENABLED"], "${{ vars.REVIEW_ENABLED }}")
         self.assertNotIn("REVIEW_ENABLED", preflight["steps"][-1]["env"])
         self.assertNotIn("REVIEW_PILOT", submit["steps"][-1]["env"])
         self.assertEqual(submit["needs"], "preflight")
-        self.assertEqual(submit["if"], "github.event_name == 'workflow_dispatch' && inputs.request_submission && "
-                         "needs.preflight.outputs.digest != ''")
+        self.assertEqual(submit["if"],
+                         "always() && !cancelled() && needs.preflight.result == 'success' && "
+                         "vars.REVIEW_ENABLED == 'true' && "
+                         "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.request_submission)) && "
+                         "needs.preflight.outputs.digest != '' && needs.preflight.outputs.build != ''")
+        self.assertEqual(submit["steps"][-1]["env"]["REVIEW_BUILD"], "${{ needs.preflight.outputs.build }}")
+        self.assertEqual(submit["steps"][-1]["env"]["APPROVED_DIGEST"], "${{ needs.preflight.outputs.digest }}")
         for job in (preflight, submit):
             self.assertEqual(job["permissions"], {"actions": "read", "contents": "read"})
             self.assertEqual(job["steps"][0]["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})

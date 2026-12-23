@@ -163,12 +163,21 @@ jobs:
         run: python3 -B scripts/ci/testflight.py publish
 
   preflight:
+    needs: [candidate, confirm]
+    # Manual status checks skip candidate/confirm. The scheduled path requires
+    # both successful jobs and the explicitly enabled repository variable.
     if: >-
+      always() && !cancelled() &&
       github.repository_id == '1457903488' && github.repository == 'tabletop-ledger/tabletop-ledger' &&
       github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
-      github.event_name == 'workflow_dispatch' && (inputs.review_build || inputs.request_submission)
+      ((github.event_name == 'schedule' && vars.REVIEW_ENABLED == 'true' &&
+      needs.candidate.result == 'success' && needs.confirm.result == 'success' &&
+      needs.candidate.outputs.intent != '') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.review_build || inputs.request_submission) &&
+      needs.candidate.result == 'skipped' && needs.confirm.result == 'skipped'))
     outputs:
       digest: ${{ steps.review.outputs.digest }}
+      build: ${{ steps.review.outputs.build }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -185,6 +194,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEW_BUILD: ${{ inputs.review_build }}
+          REVIEW_CANDIDATE_INTENT: ${{ needs.candidate.outputs.intent }}
           LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -193,7 +203,12 @@ jobs:
 
   submit:
     needs: preflight
-    if: github.event_name == 'workflow_dispatch' && inputs.request_submission && needs.preflight.outputs.digest != ''
+    # Explicit approval in app-review-production remains required for both paths.
+    if: >-
+      always() && !cancelled() && needs.preflight.result == 'success' &&
+      vars.REVIEW_ENABLED == 'true' &&
+      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.request_submission)) &&
+      needs.preflight.outputs.digest != '' && needs.preflight.outputs.build != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -209,7 +224,7 @@ jobs:
         name: Submit smoke-tested candidate for automatic release
         env:
           GH_TOKEN: ${{ github.token }}
-          REVIEW_BUILD: ${{ inputs.review_build }}
+          REVIEW_BUILD: ${{ needs.preflight.outputs.build }}
           LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
           APPROVED_DIGEST: ${{ needs.preflight.outputs.digest }}
           REVIEW_ENABLED: ${{ vars.REVIEW_ENABLED }}

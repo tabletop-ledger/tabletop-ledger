@@ -78,6 +78,33 @@ class AppReviewTests(unittest.TestCase):
         self.assertIn("Submission confirmed", self.summary.read_text())
         self.assertNotIn("Verified live", self.summary.read_text())
 
+    def test_scheduled_preflight_uses_exact_confirmed_reservation(self):
+        env = {"GITHUB_EVENT_NAME": "schedule", "REVIEW_CANDIDATE_INTENT": json.dumps(self.intent),
+               "REVIEW_BUILD": ""}
+        intent = review.review_intent(self.intents, env, "preflight")
+        self.assertEqual(intent, self.intent)
+        review.run(self.store, intent, "preflight")
+        self.store.write.assert_not_called()
+        output = Path(os.environ["GITHUB_OUTPUT"]).read_text()
+        self.assertIn("build=42\n", output)
+        self.assertIn("digest=", output)
+        env["REVIEW_CANDIDATE_INTENT"] = json.dumps(dict(self.intent, sha="d" * 40))
+        with self.assertRaisesRegex(ValueError, "differs from"):
+            review.review_intent(self.intents, env, "preflight")
+        env["REVIEW_CANDIDATE_INTENT"] = ""
+        with self.assertRaises(ValueError):
+            review.review_intent(self.intents, env, "preflight")
+        self.store.write.assert_not_called()
+
+    def test_scheduled_submit_and_manual_status_use_explicit_build(self):
+        for event, mode in (("schedule", "submit"), ("workflow_dispatch", "preflight"),
+                            ("workflow_dispatch", "submit")):
+            with self.subTest(event=event, mode=mode):
+                self.assertEqual(review.review_intent(self.intents, {
+                    "GITHUB_EVENT_NAME": event, "REVIEW_BUILD": "42"
+                }, mode), self.intent)
+        self.store.write.assert_not_called()
+
     def test_missing_metadata_and_ineligible_builds(self):
         for obj, field, value in ((self.locale, "whatsNew", " "), (self.locale, "description", None),
                                   (self.build, "processingState", "FAILED"),

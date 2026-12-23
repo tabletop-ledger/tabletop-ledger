@@ -1,4 +1,4 @@
-"""Manual Monday dispatch for an already selected production candidate."""
+"""Preflight and approval-gated review of an already selected Monday production candidate."""
 import hashlib
 import html
 import json
@@ -26,6 +26,19 @@ def reservation(intents, number):
     require(intent.get("catalog") and intent["catalog"].get("internal_only") is False,
             "Review requires the approved production catalog and an unrestricted build.")
     return intent
+
+
+def review_intent(intents, env, mode):
+    # A scheduled preflight must use the reservation from this workflow's
+    # successful candidate job, not the newest Apple build or a guessed number.
+    if env.get("GITHUB_EVENT_NAME") == "schedule" and mode == "preflight":
+        candidate = json.loads(env.get("REVIEW_CANDIDATE_INTENT", ""))
+        require(isinstance(candidate, dict) and isinstance(candidate.get("build"), str),
+                "Missing scheduled Monday candidate reservation.")
+        intent = reservation(intents, candidate["build"])
+        require(intent == candidate, "Scheduled candidate differs from its reserved upload receipt.")
+        return intent
+    return reservation(intents, env.get("REVIEW_BUILD", ""))
 
 
 def check_candidate(store, intent):
@@ -164,25 +177,25 @@ def run(store, intent, mode):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             for locale, notes in sorted(candidate["notes"].items()):
                 print(f"\n<pre>{html.escape(locale)}\n{html.escape(notes)}</pre>", file=summary)
-        tf.output(digest=digest(candidate))
+        tf.output(digest=digest(candidate), build=intent["build"])
         return
     require(mode == "submit" and os.environ.get("APPROVED_DIGEST") == digest(candidate),
             "Candidate or release notes changed. Repeat preflight and approval.")
     require(os.environ.get("REVIEW_ENABLED") == "true",
-            "Protected App Review submission is disabled. Set REVIEW_ENABLED=true in app-review-production.")
+            "Protected App Review submission is disabled. Set REVIEW_ENABLED=true as a repository Actions variable.")
     submit(store, candidate)
 
 
 def main(mode):
     env = os.environ
     require(mode in ("preflight", "submit") and env.get("GITHUB_JOB") == mode
-            and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and env.get("GITHUB_EVENT_NAME") in ("schedule", "workflow_dispatch")
             and env.get("GITHUB_REPOSITORY_ID") == "1457903488"
             and env.get("GITHUB_REF") == "refs/heads/main"
             and env.get("GITHUB_WORKFLOW_REF") == f"{tf.REPOSITORY}/{tf.RELEASE_WORKFLOW}@refs/heads/main"
-            and env.get("RUNNER_ENVIRONMENT") == "github-hosted", "Use Monday dispatch on main.")
+            and env.get("RUNNER_ENVIRONMENT") == "github-hosted", "Use the scheduled or dispatched Monday release on main.")
     intents = tf.Intents(tf.REPOSITORY, env["GITHUB_REPOSITORY_ID"], env["GH_TOKEN"])
-    intent = reservation(intents, env["REVIEW_BUILD"])
+    intent = review_intent(intents, env, mode)
     require(all(env.get(name) for name in ("ASC_PRIVATE_KEY", "ASC_KEY_ID", "ASC_ISSUER_ID")),
             "Configure the designated environment's App Store Connect access.")
     with tempfile.TemporaryDirectory(dir=env["RUNNER_TEMP"]) as scratch:
