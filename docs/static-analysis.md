@@ -1,9 +1,12 @@
 # Swift static analysis
 
-Two GitHub-hosted Ubuntu jobs run on PR updates, queued commits, main pushes,
-the weekly schedule, or manual workflow request. They do not build the app or
-rent Macs. CodeQL continues to scan GitHub Actions on Ubuntu; its Swift/Xcode
-matrix lane is retired. XCTest, the combined 70% application coverage gate,
+Two GitHub-hosted Ubuntu jobs run on PR updates, queued commits before merge,
+the weekly schedule, or manual workflow request. They no longer run on every
+post-merge push to main. Review findings are available on the PR; the queue
+checks the combined commit, and the schedule/manual runs can refresh the main
+branch's code-scanning alerts. They do not build the app or rent Macs.
+CodeQL continues to scan GitHub Actions on Ubuntu; its Swift/Xcode matrix lane
+is retired. XCTest, the combined 70% application coverage gate,
 and the required merge checks are unchanged. Neither lint nor the scan is
 a replacement for compiler checks, tests, or a comprehensive security review.
 
@@ -22,7 +25,7 @@ a replacement for compiler checks, tests, or a comprehensive security review.
   are retained for 14 days and SARIF is uploaded to the repository's existing
   GitHub code scanning under the separate `/semgrep:swift` category even if
   findings fail the scan. Fork PRs skip Semgrep's write-scoped job until the
-  queued or main commit; SwiftLint has read-only permissions.
+  queued commit; SwiftLint has read-only permissions.
 
 Both tool images are pinned by version and immutable OCI image-index digest
 from their official registries. Update the pins deliberately and repeat fixture
