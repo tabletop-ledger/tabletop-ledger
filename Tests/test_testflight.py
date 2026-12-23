@@ -133,6 +133,9 @@ class TestFlightWorkflowTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", preflight["if"])
         self.assertEqual(preflight["environment"], "testflight-production")
         self.assertEqual(submit["environment"], "app-review-production")
+        self.assertEqual(submit["steps"][-1]["env"]["REVIEW_ENABLED"], "${{ vars.REVIEW_ENABLED }}")
+        self.assertNotIn("REVIEW_ENABLED", preflight["steps"][-1]["env"])
+        self.assertNotIn("REVIEW_PILOT", submit["steps"][-1]["env"])
         self.assertEqual(submit["needs"], "preflight")
         self.assertEqual(submit["if"], "github.event_name == 'workflow_dispatch' && inputs.request_submission && "
                          "needs.preflight.outputs.digest != ''")

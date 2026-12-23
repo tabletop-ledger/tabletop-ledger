@@ -168,8 +168,8 @@ def run(store, intent, mode):
         return
     require(mode == "submit" and os.environ.get("APPROVED_DIGEST") == digest(candidate),
             "Candidate or release notes changed. Repeat preflight and approval.")
-    require(os.environ.get("REVIEW_PILOT") == f"{intent['version']} ({intent['build']})",
-            "This version and build are not enabled for the protected pilot.")
+    require(os.environ.get("REVIEW_ENABLED") == "true",
+            "Protected App Review submission is disabled. Set REVIEW_ENABLED=true in app-review-production.")
     submit(store, candidate)
 
 

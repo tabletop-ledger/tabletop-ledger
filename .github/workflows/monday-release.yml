@@ -212,7 +212,7 @@ jobs:
           REVIEW_BUILD: ${{ inputs.review_build }}
           LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
           APPROVED_DIGEST: ${{ needs.preflight.outputs.digest }}
-          REVIEW_PILOT: ${{ vars.REVIEW_PILOT }}
+          REVIEW_ENABLED: ${{ vars.REVIEW_ENABLED }}
           ASC_KEY_ID: ${{ secrets.REVIEW_ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.REVIEW_ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.REVIEW_ASC_PRIVATE_KEY }}
