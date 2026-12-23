@@ -24,7 +24,7 @@ Both workflows require production App Attest. The owner confirmed the public pro
 
 ### Before the first internal build
 
-1. Confirm the shared backend accepts the exact production and Preview App Check identities. Both production paths use `POST https://api.luis.app/api/board-games` and require all four `LedgerCatalogFirebase` bindings.
+1. Confirm the shared backend accepts the exact production and Preview App Check identities. Both production paths use `POST https://tabletopledger.com/api/board-games` and require all four `LedgerCatalogFirebase` bindings.
 2. Enable App Attest for `app.luis.GameJournal` and register that Apple app for App Check in the same Firebase project as Preview. Confirm the NoMac production distribution profile supports App Attest and the existing CloudKit container.
 3. Configure these values independently in the protected `testflight-production` environment.
 

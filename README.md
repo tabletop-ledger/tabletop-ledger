@@ -43,7 +43,7 @@ Every selected winner receives one win. Win-rate denominators include only sessi
 
 ### Authenticated catalog
 
-Production and Ledger Preview iPhone releases use App Attest with `POST https://api.luis.app/api/board-games`. Shared Simulator downloads use direct suggestions and expansion lookups without Firebase configuration. The [setup and live verification guide](docs/authenticated-catalog.md) covers both Firebase registrations and the private Debug Simulator option.
+Production and Ledger Preview iPhone releases use App Attest with `POST https://tabletopledger.com/api/board-games`. Shared Simulator downloads use direct suggestions and expansion lookups without Firebase configuration. The [setup and live verification guide](docs/authenticated-catalog.md) covers both Firebase registrations and the private Debug Simulator option.
 
 Each authenticated request sends a current Firebase App Check token and a JSON body with the search text or the selected game’s BGDB UUID. Searches require at least two trimmed characters, at most 100 UTF-16 code units and no control characters. If proof or a request fails, recent titles and manual saves still work. The app never retries through another endpoint. A 401 requests fresh proof on the next read. A 429 pauses the affected operation across editors for `Retry-After`.
 

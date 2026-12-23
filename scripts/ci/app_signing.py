@@ -15,7 +15,7 @@ TARGET = "GameJournal"
 APP_TYPE = "com.apple.product-type.application"
 PREVIEW_BUNDLE = "app.luis.GameJournal.preview"
 FIREBASE_PLIST = "GoogleService-Info.plist"
-CATALOG_ENDPOINT = "https://api.luis.app/api/board-games"
+CATALOG_ENDPOINT = "https://tabletopledger.com/api/board-games"
 
 # Firebase's default factory registers itself at load time and selects the
 # debug provider on Simulator. Distributed builds set their own factory.
@@ -27,6 +27,7 @@ DISTRIBUTION_EXCLUSIONS = (
 
 def verify_catalog_binary(binary):
     if (CATALOG_ENDPOINT.encode() not in binary or b"X-Firebase-AppCheck" not in binary
+            or b"https://api.luis.app/api/board-games" in binary
             or b"api.theboardgamedb.com" in binary or b"AppCheckDebugProvider" in binary):
         raise ValueError("Require the authenticated catalog client without direct or debug providers.")
 
