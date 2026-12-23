@@ -3,8 +3,7 @@ name: Swift static analysis
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
-  push:
-    branches: [main]
+  # Recheck the combined commit before it merges, not after a main push.
   merge_group:
     types: [checks_requested]
   schedule:
@@ -37,7 +36,7 @@ jobs:
   semgrep:
     name: Semgrep CE
     # Fork PRs are still linted, but do not request code-scanning write access
-    # for untrusted forks; their queued/main commits are scanned normally.
+    # for untrusted forks; their queued commits are scanned normally.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.id == github.event.repository.id
     runs-on: ubuntu-latest
     timeout-minutes: 10

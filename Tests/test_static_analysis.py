@@ -24,6 +24,17 @@ class StaticAnalysisTests(unittest.TestCase):
         self.assertEqual(job["steps"][2]["with"]["category"], "/language:actions")
         self.assertNotIn("xcodebuild", str(job))
 
+    def test_static_analysis_runs_before_merge_not_on_main_push(self):
+        config = workflow("swift-static-analysis.yml")
+        # Ruby's YAML 1.1 parser serializes the unquoted 'on' key as "true".
+        triggers = config.get("on", config.get("true"))
+        self.assertEqual(set(triggers), {"pull_request", "merge_group", "schedule", "workflow_dispatch"})
+        self.assertEqual(set(triggers["pull_request"]["types"]),
+                         {"opened", "reopened", "synchronize", "ready_for_review"})
+        self.assertEqual(triggers["merge_group"]["types"], ["checks_requested"])
+        self.assertTrue(triggers["schedule"])
+        self.assertNotIn("push", triggers)
+
     def test_static_analysis_is_linux_pinned_local_and_sarif_scoped(self):
         config = workflow("swift-static-analysis.yml")
         self.assertEqual(config["permissions"], {"contents": "read"})
