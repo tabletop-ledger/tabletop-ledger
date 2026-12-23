@@ -18,23 +18,11 @@ archive_path="$signing_dir/LedgerPreview.xcarchive"
 app_path="$archive_path/Products/Applications/GameJournal.app"
 
 archive_preview() {
-  local source_dir=$1 build_number keychain_password profile_uuid profile_name application_id catalog_input=''
-  case "${PREVIEW_ATTESTED_CATALOG:?Missing catalog selection}" in
-    true)
-      if [[ ! ${PREVIEW_CATALOG_SHA256:-} =~ ^[a-f0-9]{64}$ ]]; then
-        echo 'Missing protected Preview Firebase configuration digest.' >&2
-        return 1
-      fi
-      catalog_input=$catalog_dir
-      ;;
-    false)
-      if [[ -n ${PREVIEW_CATALOG_SHA256:-} ]]; then
-        echo 'Unexpected configuration for a preview without the catalog opt-in.' >&2
-        return 1
-      fi
-      ;;
-    *) echo 'Invalid Preview catalog selection.' >&2; return 1 ;;
-  esac
+  local source_dir=$1 build_number keychain_password profile_uuid profile_name application_id
+  if [[ ! ${PREVIEW_CATALOG_SHA256:-} =~ ^[a-f0-9]{64}$ ]]; then
+    echo 'Missing protected Preview Firebase configuration digest.' >&2
+    return 1
+  fi
   : "${PREVIEW_TEAM_ID:?Set PREVIEW_TEAM_ID in the iphone-preview environment}"
   : "${PREVIEW_CERTIFICATE_BASE64:?Set the preview distribution certificate secret}"
   : "${PREVIEW_CERTIFICATE_PASSWORD:?Set the preview distribution certificate password secret}"
@@ -63,9 +51,7 @@ archive_preview() {
     return 1
   fi
 
-  if [[ -n "$catalog_input" ]]; then
-    python3 -B "$script_dir/preview_catalog.py" profile "$signing_dir/profile.plist"
-  fi
+  python3 -B "$script_dir/preview_catalog.py" profile "$signing_dir/profile.plist"
 
   keychain_password=$(openssl rand -hex 24)
   security create-keychain -p "$keychain_password" "$keychain"
@@ -82,7 +68,7 @@ archive_preview() {
   unset PREVIEW_CERTIFICATE_BASE64 PREVIEW_CERTIFICATE_PASSWORD PREVIEW_PROFILE_BASE64
 
   python3 -B "$script_dir/app_signing.py" "$source_dir" "$PREVIEW_TEAM_ID" "$profile_name" \
-    "$build_number" "$bundle_id" "$archive_path" "$signing_dir/DerivedData" "$catalog_input"
+    "$build_number" "$bundle_id" "$archive_path" "$signing_dir/DerivedData" "$catalog_dir"
 
   if [[ $(plutil -extract CFBundleIdentifier raw -o - "$app_path/Info.plist") != "$bundle_id" ||
         $(plutil -extract CFBundleVersion raw -o - "$app_path/Info.plist") != "$build_number" ]]; then
@@ -90,18 +76,12 @@ archive_preview() {
     return 1
   fi
   codesign --verify --strict "$app_path"
-  if [[ -n "$catalog_input" ]]; then
-    if ! cmp -s "$app_path/embedded.mobileprovision" "$profiles_dir/$profile_uuid.mobileprovision"; then
-      echo 'The archive must use the approved Preview profile.' >&2
-      return 1
-    fi
-    python3 -B "$script_dir/preview_catalog.py" verify "$app_path"
-  elif [[ -e "$app_path/GoogleService-Info.plist" ]]; then
-    echo 'Firebase configuration requires the protected Preview opt-in.' >&2
+  if ! cmp -s "$app_path/embedded.mobileprovision" "$profiles_dir/$profile_uuid.mobileprovision"; then
+    echo 'The archive must use the approved Preview profile.' >&2
     return 1
   fi
-  printf 'Ledger Preview `LEDGER_ATTESTED_CATALOG=%s` · Firebase config SHA-256 `%s`.\n' \
-    "$PREVIEW_ATTESTED_CATALOG" "${PREVIEW_CATALOG_SHA256:-none}" >> "$GITHUB_STEP_SUMMARY"
+  python3 -B "$script_dir/preview_catalog.py" verify "$app_path"
+  printf 'Ledger Preview · Firebase config SHA-256 %s.\n' "$PREVIEW_CATALOG_SHA256" >> "$GITHUB_STEP_SUMMARY"
 }
 
 find_testflight_build() {

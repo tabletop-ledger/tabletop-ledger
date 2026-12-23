@@ -49,14 +49,9 @@ Set up the dedicated preview CloudKit container and distribution profile before 
 | `PREVIEW_ASC_KEY_ID` | App Store Connect API key ID |
 | `PREVIEW_ASC_ISSUER_ID` | App Store Connect API issuer ID |
 
-## Optional authenticated Board Game DB search
+## Authenticated Board Game DB search
 
-The **iPhone preview** dispatch checkbox `attested_catalog` defaults to **off**.
-Leave it off for a normal preview. Only check it for a reviewed PR head that
-includes the authenticated catalog client from [#175](https://github.com/tabletop-ledger/tabletop-ledger/pull/175)
-and supports the Preview registration. The workflow runs trusted scripts from
-the protected default branch and builds that PR's source. A keyless-only head
-cannot be used for this check.
+Every signed Preview requires its own Firebase registration and production App Attest. The workflow runs trusted scripts from the protected default branch and builds the reviewed PR head.
 
 ### Set up the protected `iphone-preview` environment
 
@@ -92,13 +87,13 @@ cannot be used for this check.
    deployment or endpoint override is needed. Keep the provider key on
    the backend.
 
-Only the opt-in preparation step receives these values and the encoded plist.
+Only the preparation step receives these values and the encoded plist.
 It writes the four resolved strings to `LedgerCatalogFirebase` in a temporary
 `PreviewInfo.plist`. It checks the Preview bundle, project, sender number, app
 ID and client key format, and keeps only the required Firebase client options.
 The app Release target enables the client's existing `GoogleService-Info.plist`
 resource with `LEDGER_FIREBASE_APP_DIR` and `INCLUDED_SOURCE_FILE_NAMES`. It
-uses `LEDGER_ATTESTED_CATALOG` and production App Attest alongside the existing
+uses production App Attest alongside the existing
 Preview CloudKit entitlements. Leave the local Simulator debug provider off.
 
 Before upload the job checks the distribution profile, signature, entitlements,
@@ -108,22 +103,20 @@ matching Preview plist. A missing value, placeholder, wrong registration or
 configuration mismatch stops the run. Correct the protected inputs or reviewed
 source and dispatch again.
 
-Compare the flag and SHA-256 in the Actions summary and PR comment with the
-build under test. The digest covers the opt-in, all four runtime fields and
+Compare the SHA-256 in the Actions summary and PR comment with the
+build under test. The digest covers all four runtime fields and
 the canonical contents of the bundled Preview plist. Changing only the
 production app ID changes the digest. Converting the plist from XML to binary
 preserves it. Each Preview attempt archives a new build, so there is no
-separate reuse key. With the checkbox off, no Firebase configuration is required or bundled.
-Production TestFlight, Monday releases and unsigned Simulator downloads keep
-their existing defaults.
+separate reuse key. Unsigned Simulator downloads exclude the Firebase plist.
 
 ## Request and install a preview
 
 1. Review the full PR diff at its current head. From the protected default
    branch, run **iPhone preview** in GitHub Actions with the open PR number and
-   its full head SHA. Select `attested_catalog` only after the setup above.
+   its full head SHA.
    Allow any current preview run to finish first. The environment reviewer
-   verifies the PR, SHA and catalog selection in the request before approving
+   verifies the PR and SHA in the request before approving
    signing. The workflow rejects forks, closed PRs, other base branches, and
    a head that has changed. Review and dispatch again after a new commit.
 2. After upload, open the **Internal iPhone preview** comment on the PR. It
@@ -162,7 +155,7 @@ install is pending.
 
 ### Authenticated search acceptance on a physical iPhone
 
-- Install the exact flagged **Ledger Preview** build from TestFlight. Create
+- Install the exact **Ledger Preview** build from TestFlight. Create
   a synthetic session, search for a game with multiple editions and select
   one by year. Confirm the selected title persists. Correlate the test time
   with a successful verified Preview search and provider request in Vercel.
@@ -171,7 +164,7 @@ install is pending.
   goes to `api.theboardgamedb.com/v1/suggest`. Confirm recent suggestions and
   manual entry still work. In airplane mode, save a new manual session and
   reopen it after relaunch.
-- Record build, commit, flag, config digest, time and sanitized outcomes.
+- Record build, commit, config digest, time and sanitized outcomes.
   Leave queries, headers, tokens, keys and raw logs out of the report.
   An unsigned Simulator build or fixture test cannot verify device attestation.
 

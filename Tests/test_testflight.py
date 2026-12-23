@@ -17,6 +17,7 @@ import zipfile
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts/ci"))
 
+import app_signing
 import nomac_candidate
 import testflight
 from testflight_inputs import APP, PROJECT, SCHEME, fingerprint
@@ -48,20 +49,25 @@ def load_workflow(filename):
 
 
 class TestFlightWorkflowTests(unittest.TestCase):
-    def test_attested_catalog_is_a_preview_only_protected_opt_in(self):
+    def test_distribution_exclusions_apply_to_production_and_downloads(self):
+        self.assertIn(app_signing.DISTRIBUTION_EXCLUSIONS, testflight.archive_arguments("Release"))
+        steps = load_workflow("pr-tests.yml")["jobs"]["simulator-build"]["steps"]
+        build = next(step["run"] for step in steps if "xcodebuild -project" in step.get("run", ""))
+        self.assertIn(app_signing.DISTRIBUTION_EXCLUSIONS, build)
+        self.assertIn("GoogleService-Info.plist", build)
+        self.assertIn("AppCheckDebugProvider", build)
+
+    def test_preview_requires_protected_catalog(self):
         workflow = load_workflow("iphone-preview.yml")
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
-        toggle = workflow["on"]["workflow_dispatch"]["inputs"]["attested_catalog"]
-        self.assertEqual(toggle["type"], "boolean")
-        self.assertIs(toggle["default"], False)
-        self.assertEqual(workflow["env"]["PREVIEW_ATTESTED_CATALOG"], "${{ toJSON(inputs.attested_catalog) }}")
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"pr_number", "head_sha"})
         upload = workflow["jobs"]["upload"]
         self.assertEqual(upload["environment"]["name"], "iphone-preview")
         steps = upload["steps"]
         prepare = next(step for step in steps if step.get("id") == "catalog")
         archive = next(step for step in steps if "iphone-preview-sign.sh archive" in step.get("run", ""))
         self.assertLess(steps.index(prepare), steps.index(archive))
-        self.assertEqual(prepare["if"], "inputs.attested_catalog")
+        self.assertNotIn("if", prepare)
         for name in ("LEDGER_FIREBASE_PROJECT_ID", "LEDGER_FIREBASE_PROJECT_NUMBER",
                      "LEDGER_FIREBASE_PREVIEW_APP_ID", "LEDGER_FIREBASE_PRODUCTION_APP_ID"):
             binding = "${{ vars." + name + " }}"
@@ -131,7 +137,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
         self.assertEqual(confirm["steps"][0]["with"], {"ref": "${{ needs.upload.outputs.planner }}",
                                                        "persist-credentials": False})
         self.assertEqual(confirm["steps"][-1]["env"]["TESTFLIGHT_INTENT"], "${{ needs.upload.outputs.intent }}")
-        for name in ("ASC_INTERNAL_GROUP_ID", "LEDGER_CATALOG_INTERNAL_ONLY"):
+        for name in ("ASC_INTERNAL_GROUP_ID", "TESTFLIGHT_INTERNAL_ONLY"):
             self.assertEqual(confirm["steps"][-1]["env"][name], upload["env"][name])
         for job in (upload, confirm):
             self.assertEqual(job["environment"], "testflight-production")
@@ -175,16 +181,16 @@ class TestFlightWorkflowTests(unittest.TestCase):
             self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/testflight-intent.json")
             self.assertEqual(upload["with"]["if-no-files-found"], "error")
 
-    def test_only_daily_dispatch_can_request_the_internal_catalog_smoke_build(self):
+    def test_only_daily_dispatch_can_request_the_internal_only_audience(self):
         daily = load_workflow("testflight.yml")
         monday = load_workflow("monday-release.yml")
-        name = "attested_catalog_internal_only"
+        name = "internal_only"
         opt_in = daily["on"]["workflow_dispatch"]["inputs"][name]
         self.assertEqual(opt_in["type"], "boolean")
         self.assertIs(opt_in["default"], False)
         self.assertNotIn("workflow_call", daily["on"])
         self.assertNotIn(name, json.dumps(monday))
-        self.assertIn(f"inputs.{name}", daily["jobs"]["upload"]["env"]["LEDGER_CATALOG_INTERNAL_ONLY"])
+        self.assertIn(f"inputs.{name}", daily["jobs"]["upload"]["env"]["TESTFLIGHT_INTERNAL_ONLY"])
         for job in (*daily["jobs"].values(), *monday["jobs"].values()):
             approval = "LEDGER_CATALOG_APPROVED_SHA256"
             self.assertEqual(job.get("env", {}).get(approval) or job["steps"][-1]["env"][approval],
@@ -193,7 +199,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
             self.assertNotIn(secret, job.get("env", {}))
             for step in job["steps"]:
                 if step.get("id") == "plan":
-                    self.assertIn("vars." + approval, step["env"][secret])
+                    self.assertEqual(step["env"][secret], "${{ secrets." + secret + " }}")
                     self.assertIn("secrets." + secret, step["env"][secret])
                     for variable in ("LEDGER_FIREBASE_PROJECT_ID", "LEDGER_FIREBASE_PROJECT_NUMBER",
                                      "LEDGER_FIREBASE_PRODUCTION_APP_ID", "LEDGER_FIREBASE_PREVIEW_APP_ID"):
@@ -360,7 +366,8 @@ def build(number, state="VALID", day=YESTERDAY):
 
 
 def current(digest, sha="a"):
-    return {"bundle": APP, "version": "0.1.0", "build": None, "minimum": 2,
+    return {"catalog": {"firebase_sha256": "d" * 64, "internal_only": False},
+            "bundle": APP, "version": "0.1.0", "build": None, "minimum": 2,
             "configuration": "Release", "fingerprint": digest * 64, "sha": sha * 40}
 
 
@@ -474,7 +481,7 @@ class UploadPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Internal Only"):
             self.plan("a")
 
-    def test_keyless_run_does_not_distribute_or_retry_incomplete_internal_upload(self):
+    def test_distributable_run_does_not_distribute_or_retry_incomplete_internal_upload(self):
         selection = {"firebase_sha256": "a" * 64, "internal_only": True}
         self.intents["4"] = dict(current("b"), catalog=selection, build="4", reserved=YESTERDAY)
         self.last["attributes"]["buildAudienceType"] = "INTERNAL_ONLY"
@@ -515,7 +522,8 @@ class DailyDeliveryTests(unittest.TestCase):
         self.store.matches_version.return_value = True
         self.intents = Mock(spec=testflight.Intents)
         self.intents.get.return_value = None
-        self.latest = dict(current("b", "b"), catalog=None)
+        self.latest = current("b", "b")
+        self.env["LEDGER_CATALOG_APPROVED_SHA256"] = "d" * 64
         env = patch.object(testflight.os, "environ", self.env)
         env.start()
         self.addCleanup(env.stop)
@@ -542,13 +550,14 @@ class DailyDeliveryTests(unittest.TestCase):
     def test_send_receipt_resumes_invisible_upload_then_confirms_exact_apple_build_for_each_audience(self):
         for internal, audience in ((False, "APP_STORE_ELIGIBLE"), (True, "INTERNAL_ONLY")):
             with self.subTest(audience=audience):
-                self.env["LEDGER_CATALOG_INTERNAL_ONLY"] = str(internal).lower()
-                self.latest = dict(current("b", "b"), catalog={"firebase_sha256": "d" * 64, "internal_only": True}
-                                   if internal else None)
+                self.env["TESTFLIGHT_INTERNAL_ONLY"] = str(internal).lower()
+                self.latest = current("b", "b")
+                self.latest["catalog"]["internal_only"] = internal
                 self.store.reset_mock()
                 self.store.builds.side_effect = None
                 self.intents.get.side_effect = None
                 self.summary.unlink(missing_ok=True)
+                (self.path.parent / testflight.catalog.PREPARED).unlink(missing_ok=True)
                 plan, reserved = self.plan()
                 self.assertEqual((plan["upload"], plan["reserve"], plan["receipt"]), ("true", "true", "testflight-uploaded-5"))
                 sent = dict(SENT_UPLOAD_ID="nomac-id", SENT_STATE="processing", SENT_BUNDLE=APP,
@@ -641,7 +650,8 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.path = root / testflight.INTENT
         self.summary = root / "summary.md"
         self.outputs = root / "outputs"
-        self.env = {"GITHUB_RUN_ID": "42", "GITHUB_OUTPUT": str(self.outputs), "GITHUB_STEP_SUMMARY": str(self.summary)}
+        self.env = {"GITHUB_RUN_ID": "42", "GITHUB_OUTPUT": str(self.outputs), "GITHUB_STEP_SUMMARY": str(self.summary),
+                    "LEDGER_CATALOG_APPROVED_SHA256": "d" * 64}
         self.draft = {"versionString": "0.1.0", "platform": "IOS", "appVersionState": "PREPARE_FOR_SUBMISSION"}
         self.row = {"id": "draft", "attributes": self.draft}
         self.store = fixture_store({"apps/app/appStoreVersions": [self.row]})
@@ -656,6 +666,9 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.latest = current("b", "b")
         self.inputs = Mock(return_value=self.latest)
         self.git = Mock()
+        planner = patch.object(testflight.catalog, "plan_catalog", return_value=(self.latest["catalog"], b"synthetic"))
+        planner.start()
+        self.addCleanup(planner.stop)
 
     def plan(self):
         with patch.object(testflight.os, "environ", self.env), \
@@ -708,7 +721,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         selection = {"firebase_sha256": approved, "internal_only": False}
         for stored, approval in ((None, approved), (selection, ""), (selection, "b" * 64),
                                  (dict(selection, internal_only=True), approved)):
-            intent = self.saved if stored is None else dict(self.saved, catalog=stored)
+            intent = dict(self.saved, catalog=stored)
             self.intents.weekly.return_value = intent
             self.env["LEDGER_CATALOG_APPROVED_SHA256"] = approval
             with self.subTest(stored=stored, approval=approval), \
@@ -776,6 +789,7 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.store.list.side_effect = [history, [*history, self.row], [self.row]]
         self.store.write.return_value = json.dumps({"data": self.row})
         self.assertEqual(self.plan(), self.saved)
+        (self.path.parent / testflight.catalog.PREPARED).unlink()
         self.assertEqual(self.plan(), self.saved)
         self.store.list.assert_called_with("apps/app/appStoreVersions", {"filter[platform]": "IOS"})
         self.store.write.assert_called_once_with("appStoreVersions", {
@@ -999,7 +1013,20 @@ class NoMacTests(unittest.TestCase):
     def check_managed_archive(self):
         with scratch_directory() as directory:
             scratch = Path(directory)
-            write_archive_info(scratch, self.intent, ITSAppUsesNonExemptEncryption=False)
+            config = {"BUNDLE_ID": APP, "PROJECT_ID": "synthetic", "GCM_SENDER_ID": "12345",
+                      "GOOGLE_APP_ID": "1:12345:ios:abcd", "PLIST_VERSION": "1", "API_KEY": "fixture"}
+            pins = dict(ProjectID="synthetic", ProjectNumber="12345", ProductionAppID=config["GOOGLE_APP_ID"],
+                        PreviewAppID="1:12345:ios:beef")
+            values = {name: pins[key] for key, name in testflight.catalog.client_bindings(REPO).items()}
+            data = plistlib.dumps(config)
+            digest = testflight.catalog.firebase_digest(data, values)
+            self.intent["catalog"]["firebase_sha256"] = digest
+            (scratch / testflight.catalog.PREPARED).write_bytes(plistlib.dumps(
+                {"settings": values, testflight.catalog.PLIST: data}))
+            write_archive_info(scratch, self.intent, ITSAppUsesNonExemptEncryption=False, LedgerCatalogFirebase=pins)
+            app = scratch / "GameJournal.xcarchive/Products/Applications/GameJournal.app"
+            (app / testflight.catalog.PLIST).write_bytes(data)
+            (app / SCHEME).write_bytes(testflight.catalog.ENDPOINT.encode() + b" X-Firebase-AppCheck")
             settings = {"PRODUCT_BUNDLE_IDENTIFIER": APP, "MARKETING_VERSION": self.intent["version"],
                         "DEVELOPMENT_TEAM": "TEAM", "PROVISIONING_PROFILE_SPECIFIER": "fixture",
                         "CODE_SIGN_STYLE": "Manual", "CURRENT_PROJECT_VERSION": "999"}
@@ -1009,13 +1036,15 @@ class NoMacTests(unittest.TestCase):
                                                 "provisioningProfiles": {APP: "fixture"}}))
             env = {"APPLE_TEAM_ID": "TEAM", "NOMAC_TEAM_ID": "TEAM", "NOMAC_XCCONFIG": "managed.xcconfig",
                    "NOMAC_EXPORT_OPTIONS": str(options), "NOMAC_BUILD_NUMBER": "999"}
+            env.update(LEDGER_CATALOG_APPROVED_SHA256=digest, RUNNER_TEMP=str(scratch))
             (scratch / "export").mkdir()
             ipa = scratch / "export/GameJournal.ipa"
             with zipfile.ZipFile(ipa, "w") as package:
                 package.write(scratch / "GameJournal.xcarchive/Products/Applications/GameJournal.app/Info.plist",
                               "Payload/GameJournal.app/Info.plist")
-                package.writestr("Payload/GameJournal.app/GameJournal", b"keyless fixture")
-            signed = {"com.apple.developer.icloud-container-identifiers": [f"iCloud.{APP}"],
+                for filename in (SCHEME, testflight.catalog.PLIST):
+                    package.write(app / filename, "Payload/GameJournal.app/" + filename)
+            signed = {testflight.catalog.ATTEST: "production", "com.apple.developer.icloud-container-identifiers": [f"iCloud.{APP}"],
                       "com.apple.developer.icloud-services": ["CloudKit"],
                       "com.apple.developer.icloud-container-environment": "Production",
                       "application-identifier": f"TEAM.{APP}", "com.apple.developer.team-identifier": "TEAM"}
@@ -1108,6 +1137,9 @@ class DeliveryTests(unittest.TestCase):
     archive_build_version = "    platform IOS\n       minos 17.0\n         sdk 27.0"
 
     def setUp(self):
+        prepared = patch.object(testflight.catalog, "prepare_archive", return_value=Path("synthetic.plist"))
+        prepared.start()
+        self.addCleanup(prepared.stop)
         for name, value in (("temporary_app_settings", nullcontext()), ("managed_settings", {}), ("export_options", {})):
             mocked = patch.object(nomac_candidate, name, return_value=value)
             mocked.start()

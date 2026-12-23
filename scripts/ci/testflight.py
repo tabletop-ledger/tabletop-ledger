@@ -537,8 +537,7 @@ def output(**fields):
 
 def archive_inputs(sha, selection):
     root = Path.cwd()
-    if selection:
-        catalog.require_client(root)
+    catalog.require_client(root)
     tracked = command("git", "ls-files", "-z").rstrip("\0").split("\0")
     toolchain = [command("xcodebuild", "-version"), command("xcrun", "--sdk", "iphoneos", "--show-sdk-build-version")]
     digest, configuration = fingerprint(root, tracked, toolchain, os.environ["APPLE_TEAM_ID"], selection)
@@ -560,7 +559,7 @@ def require_trusted_source(intent, sha):
 
 def save_plan(path, intent, decision, firebase_inputs):
     catalog.check_rollout(intent)
-    if decision != "confirm" and intent.get("catalog"):
+    if decision != "confirm":
         # Only the digest crosses jobs or enters an artifact. The archive step
         # consumes the private settings and production plist on this runner.
         fd = os.open(path.parent / catalog.PREPARED, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

@@ -79,13 +79,13 @@ class IPhonePreviewTests(unittest.TestCase):
 
     def test_attested_comment_includes_only_validated_config_provenance(self):
         with patch.dict(os.environ, {
-            "PREVIEW_ATTESTED_CATALOG": "true", "PREVIEW_CATALOG_SHA256": "f" * 64,
+            "PREVIEW_CATALOG_SHA256": "f" * 64,
             "PREVIEW_VERSION": "1.0", "PREVIEW_BUILD": "3", "PREVIEW_RUN_URL": "https://example.test/",
             "PREVIEW_APP_ID": "123", "PREVIEW_TESTFLIGHT_BUILD_ID": "",
             "PREVIEW_GOOGLE_SERVICE_INFO_BASE64": "synthetic-private-config",
         }):
             body = iphone_preview.preview_comment("24", self.sha)
-            self.assertIn("LEDGER_ATTESTED_CATALOG=true", body)
+            self.assertIn("Authenticated catalog", body)
             self.assertIn("f" * 64, body)
             self.assertNotIn("synthetic-private-config", body)
             for value in ("", "unexpected", "f" * 64 + "\nmore"):
@@ -97,7 +97,7 @@ class IPhonePreviewTests(unittest.TestCase):
     def test_first_comment_links_the_numbered_upload_while_apple_processes_it(self, api, write):
         run_url = f"https://github.com/{self.repo}/actions/runs/123/attempts/2"
         with patch.dict(os.environ, {
-            "PREVIEW_VERSION": "0.1.0",
+            "PREVIEW_CATALOG_SHA256": "f" * 64, "PREVIEW_VERSION": "0.1.0",
             "PREVIEW_BUILD": "1.1.2",
             "PREVIEW_RUN_URL": run_url,
             "PREVIEW_APP_ID": "1234567890",
@@ -106,7 +106,7 @@ class IPhonePreviewTests(unittest.TestCase):
             body = iphone_preview.preview_comment("24", self.sha)
         self.assertIn(f"**Ledger Preview 0.1.0 (1.1.2)** for PR #24 at `{self.sha}`", body)
         self.assertIn(run_url, body)
-        self.assertIn("LEDGER_ATTESTED_CATALOG=false", body)
+        self.assertIn("f" * 64, body)
         self.assertIn("https://appstoreconnect.apple.com/apps/1234567890/testflight/ios", body)
         iphone_preview.upsert_comment(self.repo, "24", body)
         write.assert_called_once_with([

@@ -5,8 +5,8 @@ on:
     - cron: '23 17 * * *'
   workflow_dispatch:
     inputs:
-      attested_catalog_internal_only:
-        description: Test authenticated catalog on iPhone (TestFlight Internal Only)
+      internal_only:
+        description: Restrict this upload to TestFlight Internal Only
         type: boolean
         default: false
 
@@ -33,7 +33,7 @@ jobs:
       contents: read
       id-token: write
     env:
-      LEDGER_CATALOG_INTERNAL_ONLY: ${{ inputs.attested_catalog_internal_only && 'true' || 'false' }}
+      TESTFLIGHT_INTERNAL_ONLY: ${{ inputs.internal_only && 'true' || 'false' }}
       ASC_INTERNAL_GROUP_ID: ${{ vars.ASC_INTERNAL_GROUP_ID }}
       LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
@@ -56,7 +56,7 @@ jobs:
           LEDGER_FIREBASE_PROJECT_NUMBER: ${{ vars.LEDGER_FIREBASE_PROJECT_NUMBER }}
           LEDGER_FIREBASE_PRODUCTION_APP_ID: ${{ vars.LEDGER_FIREBASE_PRODUCTION_APP_ID }}
           LEDGER_FIREBASE_PREVIEW_APP_ID: ${{ vars.LEDGER_FIREBASE_PREVIEW_APP_ID }}
-          LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64: ${{ (inputs.attested_catalog_internal_only || vars.LEDGER_CATALOG_APPROVED_SHA256) && secrets.LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64 || '' }}
+          LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64: ${{ secrets.LEDGER_PRODUCTION_FIREBASE_PLIST_BASE64 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
@@ -151,7 +151,7 @@ jobs:
           persist-credentials: false
       - name: Confirm Apple processing, audience and internal group access
         env:
-          LEDGER_CATALOG_INTERNAL_ONLY: ${{ inputs.attested_catalog_internal_only && 'true' || 'false' }}
+          TESTFLIGHT_INTERNAL_ONLY: ${{ inputs.internal_only && 'true' || 'false' }}
           ASC_INTERNAL_GROUP_ID: ${{ vars.ASC_INTERNAL_GROUP_ID }}
           LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
           TESTFLIGHT_INTENT: ${{ needs.upload.outputs.intent }}

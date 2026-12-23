@@ -42,6 +42,13 @@ class ScopedSigningTests(unittest.TestCase):
         load.start()
         self.addCleanup(load.stop)
 
+    def test_distribution_excludes_debug_providers_and_direct_access(self):
+        client = b"https://api.luis.app/api/board-games X-Firebase-AppCheck"
+        app_signing.verify_catalog_binary(client)
+        for forbidden in (b"api.theboardgamedb.com", b"FIRAppCheckDebugProviderFactory", b"GACAppCheckDebugProvider"):
+            with self.subTest(forbidden=forbidden), self.assertRaises(ValueError):
+                app_signing.verify_catalog_binary(client + forbidden)
+
     def test_scopes_archive_signing_to_app_release_and_keeps_entitlements(self):
         baseline = copy.deepcopy(PROJECT["objects"])
         values = app_signing.signing_values("TEAM", "PROFILE", "42")
@@ -55,20 +62,19 @@ class ScopedSigningTests(unittest.TestCase):
 
     def test_preview_keeps_identity_and_signing_off_command_line_and_restores_on_failure(self):
         def fail(arguments, **kwargs):
-            self.assertFalse(any(argument.startswith(("PROVISIONING_", "CODE_SIGN_", "PRODUCT_BUNDLE_IDENTIFIER=")) for argument in arguments))
+            self.assertFalse(any(arg.startswith(("PROVISIONING_", "CODE_SIGN_", "PRODUCT_BUNDLE_IDENTIFIER=")) for arg in arguments))
             current = plistlib.loads(self.path.read_bytes())["objects"]["app-release"]["buildSettings"]
-            self.assertEqual(current["PRODUCT_BUNDLE_IDENTIFIER"], "app.example.preview")
+            self.assertEqual(current["PRODUCT_BUNDLE_IDENTIFIER"], app_signing.PREVIEW_BUNDLE)
             self.assertEqual(current["PROVISIONING_PROFILE_SPECIFIER"], "PROFILE")
-            self.assertNotIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS", current)
-            self.assertNotIn("INFOPLIST_FILE", current)
-            self.assertNotIn("LEDGER_FIREBASE_APP_DIR", current)
-            self.assertNotIn("INCLUDED_SOURCE_FILE_NAMES", current)
-            self.assertEqual(current["CODE_SIGN_ENTITLEMENTS"], "Existing.entitlements")
+            self.assertEqual(current["CODE_SIGN_ENTITLEMENTS"], str(self.root / "Preview.entitlements"))
             raise RuntimeError("fixture failure")
 
-        with patch.object(app_signing.subprocess, "run", side_effect=fail),              self.assertRaisesRegex(RuntimeError, "fixture failure"):
-            app_signing.archive_preview(self.root, "TEAM", "PROFILE", "42", "app.example.preview",
-                                        "/tmp/unused.xcarchive", "/tmp/unused-derived")
+        resource = self.root / "GoogleService-Info.plist"
+        resource.write_bytes(plistlib.dumps({}))
+        with patch.object(app_signing.subprocess, "check_output", return_value=plistlib.dumps(self.firebase_project())), \
+             patch.object(app_signing.subprocess, "run", side_effect=fail), self.assertRaisesRegex(RuntimeError, "fixture failure"):
+            app_signing.archive_preview(self.root, "TEAM", "PROFILE", "42", app_signing.PREVIEW_BUNDLE,
+                                        "unused", "unused", self.root)
         self.assertEqual(self.path.read_bytes(), self.original)
 
     def firebase_project(self):
@@ -95,7 +101,7 @@ class ScopedSigningTests(unittest.TestCase):
                 objects["resources"]["files"] = files
                 app_signing.scoped_settings(project, "Release", {}, resource)
 
-    def test_attested_preview_scopes_the_flag_and_resource_and_restores_the_project(self):
+    def test_attested_preview_scopes_the_settings_and_resource_and_restores_the_project(self):
         fixture = self.firebase_project()
         objects = fixture["objects"]
         release = objects["app-release"]["buildSettings"]
@@ -113,7 +119,7 @@ class ScopedSigningTests(unittest.TestCase):
             current = plistlib.loads(self.path.read_bytes())["objects"]
             settings = current["app-release"]["buildSettings"]
             self.assertEqual(settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"],
-                             "$(inherited) LEDGER_ATTESTED_CATALOG")
+                             "$(inherited)")
             self.assertNotIn("SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*]", settings)
             self.assertNotIn("CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]", settings)
             self.assertEqual(settings["ICLOUD_CONTAINER_IDENTIFIER"], "iCloud.app.luis.GameJournal.preview")
@@ -128,7 +134,8 @@ class ScopedSigningTests(unittest.TestCase):
             self.assertEqual(settings["INCLUDED_SOURCE_FILE_NAMES"], "$(inherited) GoogleService-Info.plist")
             reference = current[current["config"]["fileRef"]]
             self.assertEqual(Path(settings[reference["sourceTree"]]) / reference["path"], resource.resolve())
-            self.assertFalse(any("LEDGER_ATTESTED_CATALOG" in arg for arg in arguments))
+            self.assertIn(app_signing.DISTRIBUTION_EXCLUSIONS, arguments)
+            self.assertFalse(any("SWIFT_ACTIVE_COMPILATION_CONDITIONS" in arg for arg in arguments))
 
         with patch.object(app_signing.subprocess, "check_output", return_value=plistlib.dumps(fixture)), \
              patch.object(app_signing.subprocess, "run", side_effect=inspect) as build:

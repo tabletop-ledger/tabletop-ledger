@@ -13,13 +13,13 @@ import UserNotifications
 @MainActor
 final class ApplicationTests: XCTestCase {
     func testCatalogRouteAndSimulatorProof() async {
-        #if LEDGER_ATTESTED_CATALOG
+        #if !targetEnvironment(simulator) || (DEBUG && LEDGER_LOCAL_CATALOG_DEBUG)
         XCTAssertTrue(BGDBClient.live(consent: nil).usesBackend)
         #else
         XCTAssertFalse(BGDBClient.live(consent: nil).usesBackend)
         #endif
 
-        #if LEDGER_ATTESTED_CATALOG && DEBUG && targetEnvironment(simulator) && LEDGER_LOCAL_CATALOG_DEBUG
+        #if DEBUG && targetEnvironment(simulator) && LEDGER_LOCAL_CATALOG_DEBUG
         // Do not initialize the SDK or request a real debug token in tests.
         XCTAssertEqual(CatalogAppCheck.configuration?.provider, .simulatorDebug)
         #elseif targetEnvironment(simulator)

@@ -1,4 +1,4 @@
-"""Prepare and verify the opt-in catalog for the protected iPhone Preview job."""
+"""Prepare and verify the authenticated catalog for the protected iPhone Preview job."""
 
 import base64
 import hashlib
@@ -10,11 +10,16 @@ import subprocess
 import sys
 
 
+if __package__:
+    from .app_signing import verify_catalog_binary
+else:
+    from app_signing import verify_catalog_binary
+
+
 BUNDLE = "app.luis.GameJournal.preview"
 CLOUD = "iCloud." + BUNDLE
 ATTEST = "com.apple.developer.devicecheck.appattest-environment"
 CONFIG = "GoogleService-Info.plist"
-FLAG = "LEDGER_ATTESTED_CATALOG"
 FIREBASE_SETTINGS = {
     "ProjectID": "LEDGER_FIREBASE_PROJECT_ID",
     "ProjectNumber": "LEDGER_FIREBASE_PROJECT_NUMBER",
@@ -64,7 +69,7 @@ def firebase_config(config, pins):
 def digest(config, pins):
     # Bind both registrations, even though only the Preview one is in Google's plist.
     # Xcode may convert the resource from XML to binary.
-    inputs = {FLAG: True, "LedgerCatalogFirebase": pins, CONFIG: config}
+    inputs = {"LedgerCatalogFirebase": pins, CONFIG: config}
     return hashlib.sha256(plistlib.dumps(inputs, sort_keys=True)).hexdigest()
 
 
@@ -85,9 +90,6 @@ def prepare(directory, source, env):
     entitlements[ATTEST] = "production"
     sha = digest(config, pins)
     info["LedgerCatalogFirebase"] = pins
-    info[FLAG] = True
-    # Have Xcode expand the effective Release conditions. A plist marker alone
-    # cannot tell us whether the Swift compiler received the opt-in.
     info["LedgerPreviewCatalogConditions"] = "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)"
     info["LedgerPreviewCatalogSHA256"] = sha
     directory.mkdir(mode=0o700)
@@ -129,14 +131,17 @@ def verify_profile(profile, team):
 def verify_archive(app, signed, team, expected_digest):
     verify_entitlements(signed, team, profile=False)
     info = read_plist((app / "Info.plist").read_bytes())
-    conditions = info.get("LedgerPreviewCatalogConditions", "")
+    conditions = info.get("LedgerPreviewCatalogConditions")
     flags = set(conditions.split()) if isinstance(conditions, str) else set()
-    if FLAG not in flags or flags.intersection({"DEBUG", "LEDGER_LOCAL_CATALOG_DEBUG"}):
-        raise ValueError("Expected the attested catalog Swift condition in a Release build.")
+    if not isinstance(conditions, str) or "$" in conditions or flags.intersection({"DEBUG", "LEDGER_LOCAL_CATALOG_DEBUG"}):
+        raise ValueError("Expected a non-debug Preview Release build.")
     if (info.get("CFBundleIdentifier") != BUNDLE or info.get("JournalCloudContainer") != CLOUD
             or info.get("CFBundleDisplayName") != "Ledger Preview"
-            or info.get(FLAG) is not True or info.get("LedgerPreviewCatalogSHA256") != expected_digest):
+            or info.get("LedgerPreviewCatalogSHA256") != expected_digest):
         raise ValueError("Archived Preview identity, container or catalog settings do not match.")
+    if info.get("CFBundleExecutable") != "GameJournal":
+        raise ValueError("Unexpected Preview executable.")
+    verify_catalog_binary((app / "GameJournal").read_bytes())
     resource = app / CONFIG
     if not resource.is_file() or resource.is_symlink() or list(app.rglob(CONFIG)) != [resource]:
         raise ValueError("Require exactly one bundled Preview GoogleService-Info.plist.")

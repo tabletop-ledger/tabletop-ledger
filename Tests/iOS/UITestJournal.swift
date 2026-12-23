@@ -685,6 +685,7 @@ enum UITestJournal {
 
     // Scratch journals never use the public catalog, even while UI tests type.
     static var gameCatalog: BGDBClient? {
+        #if targetEnvironment(simulator)
         let environment = ProcessInfo.processInfo.environment
         let titles = environment["TABLETOP_LEDGER_TEST_CATALOG"]
         let expansions = environment["TABLETOP_LEDGER_TEST_EXPANSIONS"]
@@ -706,6 +707,9 @@ enum UITestJournal {
                                            httpVersion: nil, headerFields: nil)!
             return (Data((fixture ?? "").utf8), response)
         }
+        #else
+        return nil
+        #endif
     }
 
     static var usesSyntheticPhotoSources: Bool {

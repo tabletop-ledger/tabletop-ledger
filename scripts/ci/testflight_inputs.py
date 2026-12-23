@@ -9,6 +9,8 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 
+from app_signing import DISTRIBUTION_EXCLUSIONS
+
 APP = "app.luis.GameJournal"
 PROJECT = "GameJournal.xcodeproj"
 SCHEME = "GameJournal"
@@ -35,7 +37,7 @@ def archive_arguments(configuration):
     return [
         "-project", PROJECT, "-scheme", SCHEME, "-configuration", configuration,
         "-destination", "generic/platform=iOS", "-sdk", "iphoneos",
-        "-disableAutomaticPackageResolution", "-skipPackageUpdates",
+        "-disableAutomaticPackageResolution", "-skipPackageUpdates", DISTRIBUTION_EXCLUSIONS,
     ]
 
 
@@ -178,10 +180,9 @@ def fingerprint(root, tracked, toolchain, team, catalog=None):
                     pending.append(key)
 
     recipe = [archive_arguments(configuration), FINGERPRINT_EXPORT_OPTIONS, toolchain, team, project, scheme]
-    # Preserve existing keyless checkpoints. A smoke build and a distributable
-    # archive with the same plist still have different export restrictions.
+    # Bind Firebase configuration and export audience to the shipping fingerprint.
     if catalog:
-        recipe.append({"LEDGER_ATTESTED_CATALOG": True, **catalog})
+        recipe.append(catalog)
     digest = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode())
     for name in sorted(files):
         path = root / name
