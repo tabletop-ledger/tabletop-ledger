@@ -17,3 +17,17 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      firebase-stack:
+        # Match Swift package identities and repository URLs.
+        patterns:
+          - "*firebase-ios-sdk*"
+          - "*abseil-cpp-binary*"
+          - "*app-check*"
+          - "*google*"
+          - "*Google*"
+          - "*grpc-binary*"
+          - "*gtm-session-fetcher*"
+          - "*leveldb*"
+          - "*nanopb*"
+          - "*promises*"

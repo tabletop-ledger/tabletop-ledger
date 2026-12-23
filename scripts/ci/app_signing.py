@@ -21,7 +21,7 @@ CATALOG_ENDPOINT = "https://api.luis.app/api/board-games"
 # debug provider on Simulator. Distributed builds set their own factory.
 DISTRIBUTION_EXCLUSIONS = (
     "EXCLUDED_SOURCE_FILE_NAMES=$(inherited) FIRDefaultProviderFactory.m "
-    "FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m"
+    "FIRAppCheckDebugProvider*.m GACAppCheckDebugProvider*.m AppCheckCoreDebugProvider*.swift"
 )
 
 

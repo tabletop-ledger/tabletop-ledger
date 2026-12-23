@@ -98,7 +98,7 @@ A00000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 1
 DA1100000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/PostHog/posthog-ios.git"; requirement = {kind = exactVersion; version = 4.6.0; }; };
 DA1100000000000000000002 = {isa = XCSwiftPackageProductDependency; package = DA1100000000000000000001; productName = PostHog; };
 DA1100000000000000000003 = {isa = PBXBuildFile; productRef = DA1100000000000000000002; };
-DA1200000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git"; requirement = {kind = exactVersion; version = 12.19.3; }; };
+DA1200000000000000000001 = {isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git"; requirement = {kind = exactVersion; version = 13.3.0; }; };
 DA1200000000000000000002 = {isa = XCSwiftPackageProductDependency; package = DA1200000000000000000001; productName = FirebaseAppCheck; };
 DA1200000000000000000003 = {isa = PBXBuildFile; productRef = DA1200000000000000000002; };
 DA1200000000000000000004 = {isa = XCSwiftPackageProductDependency; package = DA1200000000000000000001; productName = FirebaseCore; };
