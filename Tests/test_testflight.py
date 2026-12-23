@@ -129,13 +129,32 @@ class TestFlightWorkflowTests(unittest.TestCase):
                          monday["jobs"]["candidate"]["if"])
         self.assertIs(monday["on"]["workflow_dispatch"]["inputs"]["request_submission"]["default"], False)
         preflight, submit = (monday["jobs"][name] for name in ("preflight", "submit"))
-        self.assertTrue(preflight["if"].startswith(upload["if"].split("(github.event_name")[0]))
-        self.assertIn("github.event_name == 'workflow_dispatch'", preflight["if"])
+        self.assertEqual(preflight["needs"], ["candidate", "confirm"])
+        self.assertIn(upload["if"].split("(github.event_name")[0].strip(), preflight["if"])
+        for guard in ("always() && !cancelled()", "github.event_name == 'workflow_dispatch'",
+                      "github.event_name == 'schedule' && vars.REVIEW_ENABLED == 'true'",
+                      "needs.candidate.result == 'success' && needs.confirm.result == 'success'",
+                      "needs.candidate.result == 'skipped' && needs.confirm.result == 'skipped'",
+                      "needs.candidate.outputs.intent != ''", "(inputs.review_build || inputs.request_submission)"):
+            self.assertIn(guard, preflight["if"])
+        self.assertEqual(preflight["steps"][-1]["env"]["REVIEW_CANDIDATE_INTENT"],
+                         "${{ needs.candidate.outputs.intent }}")
+        self.assertEqual(preflight["steps"][-1]["env"]["REVIEW_BUILD"], "${{ inputs.review_build }}")
+        self.assertEqual(preflight["outputs"], {"digest": "${{ steps.review.outputs.digest }}",
+                                               "build": "${{ steps.review.outputs.build }}"})
         self.assertEqual(preflight["environment"], "testflight-production")
         self.assertEqual(submit["environment"], "app-review-production")
+        self.assertEqual(submit["steps"][-1]["env"]["REVIEW_ENABLED"], "${{ vars.REVIEW_ENABLED }}")
+        self.assertNotIn("REVIEW_ENABLED", preflight["steps"][-1]["env"])
+        self.assertNotIn("REVIEW_PILOT", submit["steps"][-1]["env"])
         self.assertEqual(submit["needs"], "preflight")
-        self.assertEqual(submit["if"], "github.event_name == 'workflow_dispatch' && inputs.request_submission && "
-                         "needs.preflight.outputs.digest != ''")
+        self.assertEqual(submit["if"],
+                         "always() && !cancelled() && needs.preflight.result == 'success' && "
+                         "vars.REVIEW_ENABLED == 'true' && "
+                         "(github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.request_submission)) && "
+                         "needs.preflight.outputs.digest != '' && needs.preflight.outputs.build != ''")
+        self.assertEqual(submit["steps"][-1]["env"]["REVIEW_BUILD"], "${{ needs.preflight.outputs.build }}")
+        self.assertEqual(submit["steps"][-1]["env"]["APPROVED_DIGEST"], "${{ needs.preflight.outputs.digest }}")
         for job in (preflight, submit):
             self.assertEqual(job["permissions"], {"actions": "read", "contents": "read"})
             self.assertEqual(job["steps"][0]["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})
@@ -675,7 +694,11 @@ class ReleaseCandidateTests(unittest.TestCase):
                     "LEDGER_CATALOG_APPROVED_SHA256": "d" * 64}
         self.draft = {"versionString": "0.1.0", "platform": "IOS", "appVersionState": "PREPARE_FOR_SUBMISSION"}
         self.row = {"id": "draft", "attributes": self.draft}
-        self.store = fixture_store({"apps/app/appStoreVersions": [self.row]})
+        self.localizations_path = "appStoreVersions/draft/appStoreVersionLocalizations"
+        self.localized = {"id": "en", "attributes": {"locale": "en-US", "whatsNew": "Existing feature notes"}}
+        self.localizations = [self.localized]
+        self.store = fixture_store({"apps/app/appStoreVersions": [self.row],
+                                    self.localizations_path: self.localizations})
         self.store.selected_build = Mock(return_value=None)
         self.store.builds = Mock(return_value=[])
         self.store.matches_version = Mock(return_value=True)
@@ -959,6 +982,46 @@ class ReleaseCandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "belongs to a different version or platform"):
             self.plan()
         self.assertFalse(self.outputs.exists())
+
+    def test_confirmation_fills_blank_english_store_notes_and_preserves_custom_notes_on_retry(self):
+        self.store.builds.return_value = [build(5)]
+        self.store.selected_build.return_value = "build-5"
+        self.localized["attributes"]["whatsNew"] = " "
+        other = {"id": "fr", "attributes": {"locale": "fr-FR", "whatsNew": ""}}
+        self.localizations.append(other)
+
+        def save(path, data, **kwargs):
+            self.localized["attributes"].update(data["attributes"])
+        self.store.write.side_effect = save
+        self.confirm()
+        self.store.write.assert_called_once_with("appStoreVersionLocalizations/en", {
+            "type": "appStoreVersionLocalizations", "id": "en",
+            "attributes": {"whatsNew": testflight.DEFAULT_WHATS_NEW},
+        }, method="PATCH")
+        self.assertEqual(other["attributes"]["whatsNew"], "")
+        self.assertIn(testflight.DEFAULT_WHATS_NEW, self.summary.read_text())
+        self.localized["attributes"]["whatsNew"] = "New score breakdowns."
+        self.confirm()
+        self.assertEqual(self.store.write.call_count, 1)
+        self.assertEqual(self.localized["attributes"]["whatsNew"], "New score breakdowns.")
+
+    def test_confirmation_does_not_fill_wrong_or_ambiguous_locale(self):
+        self.store.builds.return_value = [build(5)]
+        self.store.selected_build.return_value = "build-5"
+        self.localized["attributes"]["whatsNew"] = ""
+        for rows in ([], [{"id": "fr", "attributes": {"locale": "fr-FR", "whatsNew": ""}}],
+                     [self.localized, dict(self.localized, id="duplicate")]):
+            with self.subTest(rows=rows):
+                self.localizations[:] = rows
+                self.confirm()
+        self.store.write.assert_not_called()
+
+    def test_confirmation_requires_readback_of_default_notes(self):
+        self.store.builds.return_value = [build(5)]
+        self.store.selected_build.return_value = "build-5"
+        self.localized["attributes"]["whatsNew"] = None
+        with self.assertRaisesRegex(ValueError, "did not confirm the default"):
+            self.confirm()
 
     def test_wrong_number_duplicate_or_failed_apple_build_never_selects(self):
         for rows in ([build(6)], [build(5), build(5)], [build(5, "INVALID")], [build(5, "FAILED")]):
