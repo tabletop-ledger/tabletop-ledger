@@ -5,6 +5,15 @@ on:
     # Monday at 8:37 a.m. PST / 9:37 a.m. PDT.
     - cron: '37 16 * * 1'
   workflow_dispatch:
+    inputs:
+      review_build:
+        description: Existing Monday build number for read-only review checks (blank prepares a candidate)
+        type: string
+        default: ''
+      request_submission:
+        description: Request protected approval for this build and automatic release after review
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +28,8 @@ jobs:
     if: >-
       github.repository_id == '1457903488' && github.repository == 'tabletop-ledger/tabletop-ledger' &&
       github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      !inputs.review_build && !inputs.request_submission
     runs-on: nomac
     timeout-minutes: 60
     environment: testflight-production
@@ -151,3 +161,59 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
         run: python3 -B scripts/ci/testflight.py publish
+
+  preflight:
+    if: >-
+      github.repository_id == '1457903488' && github.repository == 'tabletop-ledger/tabletop-ledger' &&
+      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
+      github.event_name == 'workflow_dispatch' && (inputs.review_build || inputs.request_submission)
+    outputs:
+      digest: ${{ steps.review.outputs.digest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    environment: testflight-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: review
+        name: Check existing candidate and review status without writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_BUILD: ${{ inputs.review_build }}
+          LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: python3 -B scripts/ci/app_review.py preflight
+
+  submit:
+    needs: preflight
+    if: github.event_name == 'workflow_dispatch' && inputs.request_submission && needs.preflight.outputs.digest != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    environment: app-review-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: review
+        name: Submit smoke-tested candidate for automatic release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEW_BUILD: ${{ inputs.review_build }}
+          LEDGER_CATALOG_APPROVED_SHA256: ${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}
+          APPROVED_DIGEST: ${{ needs.preflight.outputs.digest }}
+          REVIEW_PILOT: ${{ vars.REVIEW_PILOT }}
+          ASC_KEY_ID: ${{ secrets.REVIEW_ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.REVIEW_ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.REVIEW_ASC_PRIVATE_KEY }}
+        run: python3 -B scripts/ci/app_review.py submit

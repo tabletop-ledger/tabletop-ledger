@@ -96,7 +96,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
         daily = load_workflow("testflight.yml")
         self.assertEqual(workflow["concurrency"], daily["concurrency"])
         self.assertEqual(workflow["concurrency"], {"group": "testflight-app-luis-gamejournal", "cancel-in-progress": False})
-        self.assertEqual(set(workflow["jobs"]), {"candidate", "confirm"})
+        self.assertEqual(set(workflow["jobs"]), {"candidate", "confirm", "preflight", "submit"})
         candidate, confirm = (workflow["jobs"][job] for job in ("candidate", "confirm"))
         self.assertNotIn("uses", candidate)
         self.assertEqual(candidate["runs-on"], "nomac")
@@ -124,7 +124,21 @@ class TestFlightWorkflowTests(unittest.TestCase):
         upload, confirm = workflow["jobs"]["upload"], workflow["jobs"]["confirm"]
         self.assertNotIn("uses", upload)
         self.assertEqual(upload["runs-on"], "nomac")
-        self.assertEqual(upload["if"], load_workflow("monday-release.yml")["jobs"]["candidate"]["if"])
+        monday = load_workflow("monday-release.yml")
+        self.assertEqual(upload["if"] + " && !inputs.review_build && !inputs.request_submission",
+                         monday["jobs"]["candidate"]["if"])
+        self.assertIs(monday["on"]["workflow_dispatch"]["inputs"]["request_submission"]["default"], False)
+        preflight, submit = (monday["jobs"][name] for name in ("preflight", "submit"))
+        self.assertTrue(preflight["if"].startswith(upload["if"].split("(github.event_name")[0]))
+        self.assertIn("github.event_name == 'workflow_dispatch'", preflight["if"])
+        self.assertEqual(preflight["environment"], "testflight-production")
+        self.assertEqual(submit["environment"], "app-review-production")
+        self.assertEqual(submit["needs"], "preflight")
+        self.assertEqual(submit["if"], "github.event_name == 'workflow_dispatch' && inputs.request_submission && "
+                         "needs.preflight.outputs.digest != ''")
+        for job in (preflight, submit):
+            self.assertEqual(job["permissions"], {"actions": "read", "contents": "read"})
+            self.assertEqual(job["steps"][0]["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})
         self.assertEqual(upload["permissions"], {"actions": "read", "contents": "read", "id-token": "write"})
         self.assertEqual(upload["steps"][0]["with"], {"ref": "refs/heads/main", "fetch-depth": 0,
                                                      "persist-credentials": False})
@@ -227,6 +241,13 @@ class TestFlightWorkflowTests(unittest.TestCase):
                         consumers.append(step)
                         for name in api:
                             self.assertEqual(step["env"][name], "${{ secrets." + name + " }}")
+                    elif step.get("id") == "review":
+                        consumers.append(step)
+                        mode = "submit" if job["environment"] == "app-review-production" else "preflight"
+                        self.assertEqual(step["run"], "python3 -B scripts/ci/app_review.py " + mode)
+                        prefix = "REVIEW_" if mode == "submit" else ""
+                        for name in api:
+                            self.assertEqual(step["env"][name], "${{ secrets." + prefix + name + " }}")
                     else:
                         self.assertNotIn("secrets.", json.dumps(step))
                 self.assertEqual(len(consumers), 1)

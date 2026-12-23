@@ -90,7 +90,17 @@ Dispatch **Monday App Store release candidate** on `main` after confirming produ
 1. Verify the created or reused iOS draft, Pacific week, source SHA, marketing version and build number.
 2. For a new upload, verify the NoMac runner and production signing, then the acknowledged bundle, version and build. A NoMac upload ID identifies the send only. A rerun should report reuse.
 3. Confirm Apple reports the exact iOS build as `VALID`, unexpired, eligible for App Store use and export compliant. The job checks the same draft and its current selection, attaches the Apple build ID only when empty and reads the relationship back. A matching selection needs no write.
-4. Open **App Store Connect → Tabletop Ledger → Distribution** and compare the iOS draft and selected build with the summary. Verify a second run reuses both. The workflow never submits for App Review or releases the app. Check the existing release mode before any manual submission.
+4. Open **App Store Connect → Tabletop Ledger → Distribution** and compare the iOS draft and selected build with the summary. Verify a second run reuses both. Scheduled and ordinary candidate runs stop at selection. Check the existing release mode before any manual submission.
+
+### Optional App Review pilot
+
+1. On main, dispatch Monday with the selected **review_build** number and **request_submission** unchecked. This checks existing records only. Both the Monday reservation and verified receipt must still be available. The production catalog digest must be approved. Check the summary and complete all Apple metadata, including every localization and the review contact. This pilot excludes apps requiring demo accounts. Apple performs final validation at submission.
+2. Smoke-test that version and build in production TestFlight, including a fresh catalog search. The summary verifies the reserved catalog configuration against the approved digest. It cannot establish on-device attestation.
+3. Only for an agreed pilot, configure **app-review-production** for main with required maintainer review, self-approval prevented and bypass disabled. Keep REVIEW_ASC_KEY_ID, REVIEW_ASC_ISSUER_ID and REVIEW_ASC_PRIVATE_KEY exclusively in this environment. Use a dedicated key with the minimum role for Review Submissions and version updates. Match LEDGER_CATALOG_APPROVED_SHA256 to production. Set the environment variable REVIEW_PILOT to the exact version and build, for example `1.2.3 (42)`. Leave it unset outside the pilot. Never provide these values through repository-wide fallbacks.
+4. Dispatch with that build and **request_submission** checked. Compare the new preflight summary, commit, catalog digest and localized notes to the tested candidate before approving the protected job. Approval authorizes automatic release after Apple review. Reject stale requests promptly because the shared production lock covers the wait. Neither review job archives or uploads.
+5. Repeat the unchecked dispatch to check status. An approved version can still be pending release. Live verification requires the same selected build, distribution state and a matching public US storefront version. This check makes no claim about other regions.
+
+After an interruption, inspect App Review and the release mode first. An incomplete attempt can leave an empty review or automatic release enabled. Resolve empty, unrelated or rejected reviews manually. A fresh approved run can reuse a ready review containing only the exact version. An in-flight submission needs no further writes. Clear REVIEW_PILOT after the trial.
 
 ## Daily App Store version bump
 
