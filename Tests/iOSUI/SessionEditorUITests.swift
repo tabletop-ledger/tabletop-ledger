@@ -314,10 +314,10 @@ final class SessionEditorUITests: XCTestCase {
         app.launchEnvironment.removeValue(forKey: "TABLETOP_LEDGER_TEST_CATALOG")
         app.launchEnvironment["TABLETOP_LEDGER_VERIFY_ANALYTICS"] = [
             "session_draft_started/manual", "session_created/manual/catalog_search",
-            "catalog_search_summary/selected",
+            "catalog_search_summary/selected", "session_opened/after_save",
             "feature_prompt/sync/shown", "feature_prompt/sync/skip",
             "session_draft_started/manual", "session_created/manual/manual/results_shown",
-            "catalog_search_summary/results_shown"
+            "catalog_search_summary/results_shown", "session_opened/after_save"
         ].joined(separator: ",")
         app.launch()
         startEntry()

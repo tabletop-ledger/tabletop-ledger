@@ -58,7 +58,7 @@ final class SessionRecapUITests: XCTestCase {
 
     func testPlayAgainAndManualSaveOpenNewDetailsAndReturnToHistory() throws {
         let session = makeSession(game: "Mosslight Routes", scores: ["72", "65"])
-        let app = try launch(journalWith: [session], analytics: "record")
+        let app = try launch(journalWith: [session], analytics: "record", persistJournal: true)
         openSavedSession(session, in: app)
 
         tapSessionAction("Play Again", in: app)
@@ -107,19 +107,23 @@ final class SessionRecapUITests: XCTestCase {
         assertBackReturnsToHistory(sessionCount: 3, in: app)
 
         app.terminate()
+        app.launchEnvironment.removeValue(forKey: "TABLETOP_LEDGER_TEST_JOURNAL_JSON")
         app.launchEnvironment["TABLETOP_LEDGER_VERIFY_ANALYTICS"] = [
+            "session_opened/history",
             "play_again_used", "session_draft_started/play_again",
             "catalog_search_summary/not_searched", "session_editor_discarded/play_again/game_lookup",
             "play_again_used", "session_draft_started/play_again",
             "session_created/play_again/play_again", "catalog_search_summary/not_searched",
+            "session_opened/after_save",
             "session_draft_started/manual", "catalog_search_summary/not_searched",
             "session_editor_discarded/manual/game_lookup",
             "session_draft_started/manual", "session_created/manual/manual/not_searched",
-            "catalog_search_summary/not_searched"
+            "catalog_search_summary/not_searched", "session_opened/after_save"
         ].joined(separator: ",")
         app.launch()
         XCTAssertTrue(app.buttons["Log game"].wait(for: \.isHittable, toEqual: true, timeout: 15),
                       "Expected the app to verify the recorded PostHog events on launch")
+        XCTAssertTrue(app.buttons["See all 3 sessions"].exists)
     }
 
     private func gallerySession() throws -> GameSession {
@@ -2221,18 +2225,23 @@ final class SessionRecapUITests: XCTestCase {
     }
 
     private func launch(journalWith sessions: [GameSession], analytics: String? = nil,
+                        persistJournal: Bool = false,
                         invitation: Bool = false, proposePlayer: Bool = false, gallery: String? = nil,
                         roster: [Player]? = nil, groupInvitation: JournalData? = nil,
                         textSize: UIContentSizeCategory? = nil,
                         environment: [String: String] = [:]) throws -> XCUIApplication {
         let app = XCUIApplication()
-        let fixture = JournalData(players: roster ?? players, sessions: sessions)
+        let fixture = try JSONEncoder().encode(JournalData(players: roster ?? players, sessions: sessions))
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if let textSize { app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize.rawValue] }
         app.launchEnvironment = [
-            "TABLETOP_LEDGER_TEST_JOURNAL": try JSONEncoder().encode(fixture).base64EncodedString(),
+            "TABLETOP_LEDGER_TEST_JOURNAL": persistJournal ? "temporary" : fixture.base64EncodedString(),
             "TABLETOP_LEDGER_TEST_JOURNAL_ID": UUID().uuidString
         ]
+        if persistJournal {
+            // Seed once so relaunch reads the sessions written by the editor.
+            app.launchEnvironment["TABLETOP_LEDGER_TEST_JOURNAL_JSON"] = String(decoding: fixture, as: UTF8.self)
+        }
         app.launchEnvironment["TABLETOP_LEDGER_TEST_ANALYTICS"] = analytics
         app.launchEnvironment.merge(environment) { current, _ in current }
         if let groupInvitation {
