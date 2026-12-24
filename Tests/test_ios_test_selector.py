@@ -181,6 +181,8 @@ class ImpactSelectorTests(unittest.TestCase):
             ("selected", 0, 65, False, "normal", ["selected"]),
             ("selected", 0, 0, False, "nonzero", ["full"]),
             ("selected", 0, 0, False, "malformed", ["full"]),
+            ("selected", 0, 0, False, "enumeration", ["full"]),
+            ("selected", 0, 0, False, "missing-plan", ["full"]),
         ]:
             with self.subTest(mode=mode, gate=gate, test_exit=test_exit, incomplete=incomplete, planner=planner):
                 with tempfile.TemporaryDirectory(prefix="ledger selection ") as d:
@@ -190,7 +192,9 @@ class ImpactSelectorTests(unittest.TestCase):
                     for filename in ["ios-tests.sh", "ios-test-selection.sh", "ios-test-selection-plan.sh",
                                      "ios_test_selector.py", "ios_test_shards.py", "coverage_gate.py"]:
                         shutil.copyfile(ROOT / "scripts/ci" / filename, scripts / filename)
-                    if planner == "nonzero":
+                    if planner == "missing-plan":
+                        (scripts / "ios-test-selection-plan.sh").write_text("prepare_test_selection() { :; }\n")
+                    elif planner == "nonzero":
                         (scripts / "ios_test_selector.py").write_text("raise SystemExit(9)\n")
                     elif planner == "malformed":
                         (scripts / "ios_test_selector.py").write_text(
@@ -228,6 +232,7 @@ if "build-for-testing" in args:
     products.mkdir(parents=True, exist_ok=True)
     (products/"fixture.xctestrun").touch()
 elif "-enumerate-tests" in args:
+    if os.environ["FIXTURE_PLANNER"]=="enumeration": sys.exit(2)
     path = pathlib.Path(args[args.index("-test-enumeration-output-path")+1])
     path.write_text(pathlib.Path(os.environ["FIXTURE_INVENTORY"]).read_text())
 elif "-resultBundlePath" in args:
@@ -276,12 +281,16 @@ esac
                            "IOS_TEST_BASE_SHA": "0"*40, "IOS_TEST_HEAD_SHA": "0"*39+"1",
                            "FIXTURE_INVENTORY": str(fixture_inventory), "FIXTURE_LOG": str(log),
                            "FIXTURE_GATE": str(gate), "FIXTURE_TEST_EXIT": str(test_exit),
+                           "FIXTURE_PLANNER": planner,
                            "FIXTURE_INCOMPLETE": str(int(incomplete))}
                     env.pop("GITHUB_STEP_SUMMARY", None)
                     process = subprocess.run(["bash", str(scripts / "ios-test-selection.sh")],
                                              env=env, capture_output=True, text=True)
-                    self.assertEqual(process.returncode, test_exit, process.stdout + process.stderr)
-                    self.assertEqual(log.read_text().splitlines(), expected, process.stdout + process.stderr + (report / "selection.json").read_text())
+                    self.assertEqual(process.returncode, 1 if planner == "missing-plan" else test_exit, process.stdout + process.stderr)
+                    self.assertEqual(log.read_text().splitlines(), expected, process.stdout + process.stderr)
+                    if planner == "missing-plan":
+                        self.assertIn("Missing active selection plan", process.stderr)
+                        continue
                     observed = json.loads((report / "selection-observation.json").read_text())
                     self.assertEqual(observed["execution"], "full-fallback" if len(expected) == 2 else expected[0])
                     self.assertTrue((report / "TestResults.xcresult").exists())
