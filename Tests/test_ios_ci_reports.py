@@ -68,6 +68,7 @@ fi
 args=" $* "
 printf '%s\\n' "$args"
 [[ "$args" == *" ARCHS=${FIXTURE_ARCH:-arm64} "* && "$args" == *" ONLY_ACTIVE_ARCH=YES "* ]]
+[[ "$args" == *" -test-timeouts-enabled YES "* && "$args" == *" -default-test-execution-time-allowance 180 "* && "$args" == *" -maximum-test-execution-time-allowance 180 "* ]]
 if [[ "$args" == *" build-for-testing " ]]; then
   mkdir -p build/ci/DerivedData/Build/Products
   touch build/ci/DerivedData/Build/Products/fixture.xctestrun
@@ -156,6 +157,7 @@ exit 2
                     self.assertNotIn("not-ours", run.stdout)
                     self.assertEqual((report / "test-workers.txt").read_text().strip(), "2")
                     self.assertEqual((report / "test-scheme.txt").read_text().strip(), "GameJournal-CIParallel")
+                    self.assertEqual((report / "test-timeout-seconds.txt").read_text().strip(), "180")
             invalid = subprocess.run(["bash", str(script), "--self-hosted-ci"],
                                      env={**env, "IOS_TEST_WORKERS": "2"}, capture_output=True)
             self.assertEqual(invalid.returncode, 2)
@@ -224,7 +226,7 @@ exit 2
         self.assertEqual(set(compact["with"]["path"].splitlines()), {
             directory + name for name in ("summary.json", "executed-tests.json", "coverage.json",
                                           "coverage.md", "*.lcov", "ios-timings.tsv",
-                                          "test-workers.txt", "test-scheme.txt", "xcode-version.txt", "runtime.txt")
+                                          "test-workers.txt", "test-scheme.txt", "test-timeout-seconds.txt", "xcode-version.txt", "runtime.txt")
         })
         self.assertEqual(diagnostics["with"]["path"], directory)
         self.assertEqual(diagnostics["if"],

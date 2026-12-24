@@ -7,7 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/ci"))
 
-from ios_worker_benchmark import (MIB, booted_devices, compare, eligibility,
+from ios_worker_benchmark import (MIB, booted_devices, compare, eligibility, benchmark_inventory, verify_arm, hardware_blockers,
                                   pressure_percent, process_rss, sample_summary,
                                   swap_used, vm_counters)
 
@@ -69,6 +69,14 @@ Swapouts:                  20.
         self.assertTrue(eligibility({**measured, "samples": 100, "failed_samples": 1,
                                      "maximum_valid_sample_gap_seconds": 40}))
 
+    def test_one_off_parallel_hardware_floor(self):
+        self.assertEqual(hardware_blockers(10 * 1024**3, 6, 60, 0), [])
+        self.assertTrue(hardware_blockers(8 * 1024**3, 6, 80, 0))
+        self.assertTrue(hardware_blockers(12 * 1024**3, 4, 80, 0))
+        self.assertTrue(hardware_blockers(10 * 1024**3, 6, 59, 0))
+        self.assertTrue(hardware_blockers(10 * 1024**3, 6, 80, 129 * MIB))
+        self.assertTrue(hardware_blockers(10 * 1024**3, 6, 80, 0, booted=1))
+
     def test_missing_counters_fail_closed(self):
         for operation, raw in ((vm_counters, "nothing"), (pressure_percent, "unknown"),
                                (swap_used, "unknown")):
@@ -92,7 +100,8 @@ class WorkerComparisonTests(unittest.TestCase):
             for test, result in cases.items()
         ]}))
         (directory / "summary.json").write_text(json.dumps({
-            "totalTestCount": len(cases), "failedTests": 0, "passedTests": sum(r == "Passed" for r in cases.values())
+            "totalTestCount": len(cases), "failedTests": 0, "passedTests": sum(r == "Passed" for r in cases.values()),
+            "skippedTests": sum(r == "Skipped" for r in cases.values()), "expectedFailures": 0, "result": "Passed"
         }))
         (directory / "worker-memory.json").write_text(json.dumps({
             "status": 0, "workers": workers, "physical_bytes": 8192 * MIB, "logical_cpus": 6,
@@ -103,6 +112,7 @@ class WorkerComparisonTests(unittest.TestCase):
             "minimum_free_percent": 55 if workers == 1 else 30, **(memory_overrides or {}),
         }))
         (directory / "test-workers.txt").write_text(str(workers))
+        (directory / "test-timeout-seconds.txt").write_text("180")
         (directory / "ios-timings.tsv").write_text(f"simulator-setup\t1\t0\nxcodebuild\t{seconds}\t0\ncoverage-export\t2\t0\n")
         (directory / "coverage.md").write_text(f"PASS: {coverage}/100 application lines covered ({coverage}%); minimum 70.0%.\n")
         (directory / "benchmark-meta.txt").write_text("same source, tools and runtime")
@@ -113,6 +123,43 @@ class WorkerComparisonTests(unittest.TestCase):
             {"identifier": name + "()"} for name in self.cases
         ]}]}))
         return inventory, root / "serial", root / "parallel", root / "comparison.json"
+
+    def test_real_shaped_helper_class_enumeration_has_no_runnable_case(self):
+        enabled = [
+            {"identifier": "GameJournalTests/ApplicationTests/testStore()"},
+            {"identifier": "GameJournalUITests/InvitationInboxUITests/testInbox()"},
+            {"identifier": "GameJournalUITests/RecapUITestCase"},
+            {"identifier": "GameJournalUITests/IPadSessionUITests/testSidebar()"},
+        ]
+        def inventory(rows):
+            return {"errors": [], "values": [{"disabledTests": [], "enabledTests": rows,
+                                               "testPlan": "GameJournal-CIParallel"}]}
+        self.assertEqual(benchmark_inventory(inventory(enabled)), {
+            "GameJournalTests/ApplicationTests/testStore",
+            "GameJournalUITests/InvitationInboxUITests/testInbox",
+            "GameJournalUITests/IPadSessionUITests/testSidebar",
+        })
+        for bad in [
+            enabled + [{"identifier": "GameJournalUITests/UnknownClass"}],
+            enabled + [{"identifier": "GameJournalUITests/RecapUITestCase"}],
+            enabled + [{"identifier": "GameJournalUITests/RecapUITestCase/testUnexpected()"}],
+            enabled + [{"identifier": "GameJournalUITests/InvitationInboxUITests/testInbox"}],
+        ]:
+            with self.assertRaises(ValueError):
+                benchmark_inventory(inventory(bad))
+
+    def test_standalone_parallel_arm_never_claims_paired_speedup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            inv, serial, parallel, out = self.fixture(Path(tmp))
+            self.arm(parallel, 2, 1400, {"physical_bytes": 10 * 1024**3})
+            self.assertEqual(verify_arm(inv, parallel, 2, out), 0)
+            data = json.loads(out.read_text())
+            self.assertTrue(data["validation_passed"])
+            self.assertEqual(data["comparison"], "standalone-arm; no paired speed claim")
+            self.assertNotIn("saved_test_fraction", data)
+            (parallel / "test-timeout-seconds.txt").unlink()
+            self.assertEqual(verify_arm(inv, parallel, 2, out), 3)
+            self.assertIn("180-second", str(json.loads(out.read_text())["blockers"]))
 
     def test_same_inventory_gate_and_speedup(self):
         with tempfile.TemporaryDirectory() as tmp:

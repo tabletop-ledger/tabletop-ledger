@@ -84,3 +84,73 @@ full billed job duration; shared compilation, checkout, Foundation tests and
 artifact overhead are separately measured. Compare per-test timings and full
 job elapsed in subsequent successful merge-queue checks, and revert to one
 worker if genuine regressions emerge.
+
+## Fail runaway cases rather than waiting for a whole job
+
+The complete iOS runner enables XCTest test timeouts with a default and
+maximum execution allowance of **180 seconds per test**. XCTest marks a
+runaway case as failed, collects a diagnostic (such as a spindump), and tries
+to continue the suite; it is not an expected skip, retry, or coverage
+exception. The original full-job timeout and 70% application gate are
+unchanged. Apple's [execution time allowance](https://developer.apple.com/documentation/xctest/xctestcase/executiontimeallowance)
+and [Xcode timeout flags](https://developer.apple.com/documentation/xcode-release-notes/xcode-11_4-release-notes)
+describe this behavior. Nine preserved historical reports had a longest
+normal case of about 66 seconds. CI exports the configured allowance with
+worker count and scheme; an actual timeout must still fail the run.
+
+One serial benchmark (run 51624300198) passed every included test (197 passed,
+3 expected iPad skips) and 78.8206% application coverage. Xcode 27.2 flat
+enumeration nevertheless included a class-only record for the deliberately
+test-free superclass `GameJournalUITests/RecapUITestCase`. The verifier now
+allows only that exact known container, and still requires every one of
+the 200 method identifiers to match the executed cases, rejects conflicting
+helper descendants, unknown class-only entries, duplicates after canonical
+normalization, unexpected skips and inconsistent counts.
+
+That run contained a 1340.475-second outlier in
+`SessionEditorUITests.testEmptyExpansionsAndManualTitle`: 22 consecutive
+XCTest app-animation-completion notification warnings, each costing about
+60 seconds, during the Expansion name field, typing and subsequent
+interaction sequence. All other cases completed. Previous historical
+samples of this same case were about 25–29 seconds, and the previous
+candidate sample was about 21 seconds. The direct evidence is a repeated
+XCTest synchronization timeout, not proof of a SwiftUI application hang or
+of the optimized polling policy causing it. `ExpansionPicker` combines a
+count-dependent sheet detent, `@FocusState` and interactive keyboard dismissal;
+the test opens an empty catalog expansion sheet, adds a manual name, edits
+the game title and opens the sheet again. The first stall followed tapping
+the name field, before Add changed the list size. Investigate keyboard
+focus and presentation transitions with the diagnostic trace before making
+a targeted fix. Preserve the real keyboard, Add/Done, reset-on-title-change
+and saved-detail checks; do not globally disable XCTest idling or remove
+assertions. The timeout policy guards against the cost of a recurrence
+without claiming to solve its root cause.
+
+## One-off two-worker arm on a new host
+
+If an operator has authorized a separate two-worker-only experiment after an
+existing serial report, the new host must meet a conservative floor of
+10 GiB physical memory, six logical CPUs, at least 60% idle memory-pressure
+free signal, no material existing swap, and no pre-existing booted iOS
+simulator. Record a preflight before build and immediately before the
+worker run:
+
+```sh
+python3 -B scripts/ci/ios_worker_benchmark.py preflight-two-workers --output "$work/preflight.json"
+```
+
+After the same full suite and 70% coverage enforcement, use
+`verify-arm` with the parallel report and its own enumerated inventory:
+
+```sh
+python3 -B scripts/ci/ios_worker_benchmark.py verify-arm \
+  --inventory "$work/build/test-inventory.json" --report "$work/parallel" \
+  --workers 2 --output "$work/verification.json"
+```
+
+This requires actual worker overlap and passing memory/coverage indicators;
+it deliberately does not make a paired speedup recommendation. A previous
+serial result on a different VM, revision, timeout policy or with a runaway
+case is contextual evidence, not a controlled same-machine pair. Keep the
+default serial until the measured evidence and maintainer review justify a
+change. No automatic retries.

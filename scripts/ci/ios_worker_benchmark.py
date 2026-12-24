@@ -20,6 +20,11 @@ from ios_test_shards import discover, execution_cases
 
 MIB = 1024**2
 ROOT = Path(__file__).resolve().parents[2]
+# Xcode 27.2 flat enumeration reports the explicitly test-free XCTestCase
+# superclass as a class-only entry. This is not a runnable test method.
+HELPER_CONTAINER = "GameJournalUITests/RecapUITestCase"
+MIN_PARALLEL_MEMORY_BYTES = 10 * 1024**3
+MIN_PARALLEL_CPUS = 6
 
 VM_FIELDS = {
     "Pages free": "free",
@@ -237,6 +242,29 @@ def coverage(report):
     return {"covered": covered, "total": total, "percent": 100 * covered / total}
 
 
+def benchmark_inventory(inventory):
+    # Preserve the existing strict method validator for every other entry.
+    # Do not filter arbitrary two-component identifiers: they could hide a
+    # real class or newly added cases. Require no methods on this known helper.
+    if inventory["errors"] or len(inventory["values"]) != 1:
+        raise ValueError("Expected a clean enumeration for one configuration on one device")
+    value = inventory["values"][0]
+    entries = value["enabledTests"]
+    ids = [test["identifier"] for test in entries]
+    if ids.count(HELPER_CONTAINER) > 1 or (
+            HELPER_CONTAINER in ids and any(
+                isinstance(name, str) and name.startswith(HELPER_CONTAINER + "/") for name in ids)):
+        raise ValueError("The known helper-only XCTest class has conflicting enumeration entries")
+    strict = {**inventory, "values": [{**value, "enabledTests": [
+        entry for entry in entries if entry["identifier"] != HELPER_CONTAINER
+    ]}]}
+    methods = discover(strict)
+    canonical = {name.removesuffix("()") for name in methods}
+    if len(canonical) != len(methods):
+        raise ValueError("Duplicate canonical XCTest method in the enabled inventory")
+    return canonical
+
+
 def arm(report, expected, workers):
     cases = execution_cases(read_json(report / "executed-tests.json"))
     observed = {name: case["result"] for name, case in cases.items()}
@@ -248,7 +276,10 @@ def arm(report, expected, workers):
         raise ValueError(f"Unexpected failures or skips in {report.name}")
     summary = read_json(report / "summary.json")
     if (summary["totalTestCount"] != len(expected) or summary["failedTests"] != 0
-            or summary["passedTests"] != sum(r == "Passed" for r in observed.values())):
+            or summary["passedTests"] != sum(r == "Passed" for r in observed.values())
+            or summary["skippedTests"] != sum(r == "Skipped" for r in observed.values())
+            or summary.get("expectedFailures", 0) != 0
+            or summary.get("result", "Passed") != "Passed"):
         raise ValueError(f"Case counts differ from summary in {report.name}")
     memory = read_json(report / "worker-memory.json")
     if (memory["status"] or memory["workers"] != workers
@@ -259,7 +290,9 @@ def arm(report, expected, workers):
     seconds, status = timings["xcodebuild"]
     if seconds <= 0 or status != "0":
         raise ValueError("Missing successful test-without-building phase")
+    timeout = report / "test-timeout-seconds.txt"
     return {"memory": memory, "test_without_building_seconds": seconds,
+            "test_timeout_seconds": int(timeout.read_text().strip()) if timeout.exists() else None,
             "pass_count": sum(r == "Passed" for r in observed.values()),
             "skip_count": sum(r == "Skipped" for r in observed.values()),
             "coverage": coverage(report)}, observed
@@ -297,8 +330,64 @@ def eligibility(memory):
     return reasons
 
 
+def parallel_observation_blockers(memory):
+    blockers = []
+    if memory["peak_simultaneous_ui_runners"] < 2 or memory["peak_booted_ledger_clones"] < 2:
+        blockers.append("parallel UI worker overlap was not observed")
+    if not complete_enough(memory):
+        blockers.append("incomplete memory observations")
+    if (memory["minimum_free_percent"] < 15 or memory["swapout_bytes"] > 0
+            or memory["swap_used_increase_bytes"] > 128 * MIB):
+        blockers.append("two-worker memory pressure or swap increase")
+    return blockers
+
+
+def hardware_blockers(physical, cpus, idle_free, swap_used_bytes, booted=0):
+    reasons = []
+    if physical < MIN_PARALLEL_MEMORY_BYTES or cpus < MIN_PARALLEL_CPUS:
+        reasons.append("less than 10 GiB physical memory or 6 logical CPUs")
+    if idle_free < 60 or swap_used_bytes > 128 * MIB:
+        reasons.append("insufficient idle memory-pressure signal or material existing swap")
+    if booted:
+        reasons.append("pre-existing booted iOS Simulator devices")
+    return reasons
+
+
+def preflight_two_workers(output):
+    current = snapshot(time.monotonic())
+    reasons = hardware_blockers(
+        current["physical_bytes"], current["logical_cpus"],
+        current["memory_pressure_free_percent"], current["swap_used_bytes"],
+        current["booted_ios_devices"],
+    )
+    result = {"eligible": not reasons, "reasons": reasons, "sample": current}
+    write_json(output, result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 3 if reasons else 0
+
+
+def verify_arm(inventory, report, workers, output):
+    # A standalone arm verifies actual execution, outcomes and memory, not
+    # comparable speed. In particular a different VM/commit/timeout policy
+    # must never be passed into compare() as a controlled same-host pair.
+    expected = benchmark_inventory(read_json(inventory))
+    observed, _ = arm(report, expected, workers)
+    memory = observed["memory"]
+    reasons = eligibility(memory) if workers == 1 else parallel_observation_blockers(memory)
+    if workers == 2:
+        if memory["physical_bytes"] < MIN_PARALLEL_MEMORY_BYTES or memory["logical_cpus"] < MIN_PARALLEL_CPUS:
+            reasons.append("parallel run did not meet the hardware floor")
+        if observed["test_timeout_seconds"] != 180:
+            reasons.append("parallel run did not attest to the 180-second XCTest policy")
+    result = {"workers": workers, "arm": observed, "validation_passed": not reasons,
+              "blockers": reasons, "comparison": "standalone-arm; no paired speed claim"}
+    write_json(output, result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 3 if reasons else 0
+
+
 def compare(inventory, serial, parallel, output):
-    expected = {name.removesuffix("()") for name in discover(read_json(inventory))}
+    expected = benchmark_inventory(read_json(inventory))
     first, serial_outcomes = arm(serial, expected, 1)
     reasons = eligibility(first["memory"])
     result = {"one_worker": first, "two_worker_eligible": not reasons,
@@ -314,14 +403,7 @@ def compare(inventory, serial, parallel, output):
             raise ValueError("Benchmark arms differ in source, runtime, hardware, or per-case outcomes")
         savings = 1 - second["test_without_building_seconds"] / first["test_without_building_seconds"]
         memory = second["memory"]
-        blockers = []
-        if memory["peak_simultaneous_ui_runners"] < 2 or memory["peak_booted_ledger_clones"] < 2:
-            blockers.append("parallel UI worker overlap was not observed")
-        if not complete_enough(memory):
-            blockers.append("incomplete memory observations")
-        if (memory["minimum_free_percent"] < 15 or memory["swapout_bytes"] > 0
-                or memory["swap_used_increase_bytes"] > 128 * MIB):
-            blockers.append("two-worker memory pressure or swap increase")
+        blockers = parallel_observation_blockers(memory)
         if savings < .15:
             blockers.append("less than 15% lower test-without-building time")
         if (first["coverage"]["total"] != second["coverage"]["total"]
@@ -347,10 +429,21 @@ def main():
     summary.add_argument("--serial", required=True, type=Path)
     summary.add_argument("--parallel", type=Path)
     summary.add_argument("--output", required=True, type=Path)
+    standalone = commands.add_parser("verify-arm")
+    standalone.add_argument("--inventory", required=True, type=Path)
+    standalone.add_argument("--report", required=True, type=Path)
+    standalone.add_argument("--workers", required=True, type=int, choices=(1, 2))
+    standalone.add_argument("--output", required=True, type=Path)
+    capacity = commands.add_parser("preflight-two-workers")
+    capacity.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     try:
         if args.command == "run":
             return run_arm(args.report, args.workers)
+        if args.command == "verify-arm":
+            return verify_arm(args.inventory, args.report, args.workers, args.output)
+        if args.command == "preflight-two-workers":
+            return preflight_two_workers(args.output)
         return compare(args.inventory, args.serial, args.parallel, args.output)
     except (OSError, ValueError, subprocess.SubprocessError, KeyError, TypeError) as error:
         print(f"Benchmark verification failed: {error}", file=sys.stderr)
