@@ -134,8 +134,19 @@ case "$1" in
       -resultBundlePath "$report_dir/TestResults.xcresult" test-without-building || test_status=$?
     ;;
   *)
+    test_action=test
+    selection_flags=()
+    if [[ "$1" == --disposable-host && ${IOS_TEST_SELECTION_MODE:-off} != off ]]; then
+      source scripts/ci/ios-test-selection-plan.sh
+      prepare_test_selection
+    fi
+    # The conditional expansion also works with Bash 3.2 + set -u and an empty array.
     xcodebuild "${build_args[@]}" -derivedDataPath build/ci/DerivedData \
-      -resultBundlePath "$report_dir/TestResults.xcresult" test || test_status=$?
+      ${selection_flags[@]+"${selection_flags[@]}"} \
+      -resultBundlePath "$report_dir/TestResults.xcresult" "$test_action" || test_status=$?
+    if [[ ${IOS_TEST_SELECTION_MODE:-off} != off ]]; then
+      printf '%s\n' "$test_status" > "$report_dir/xcodebuild-status.txt"
+    fi
     ;;
 esac
 # A failed test can still have useful results and coverage. Attempt each

@@ -109,14 +109,15 @@ jobs:
           retention-days: 14
 
   full-tests:
-    name: Full iOS suite and 70% application coverage (merge queue)
+    name: iOS suite and 70% application coverage (merge queue)
     if: github.event_name == 'merge_group'
     runs-on: nomac
-    timeout-minutes: 75
+    timeout-minutes: ${{ vars.LEDGER_TEST_SELECTION_MODE == 'selected' && 110 || 75 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.head_sha }}
+          fetch-depth: 0 # Need the exact merge-group base plus every queued change.
           persist-credentials: false
       - name: Verify the exact queued commit
         env:
@@ -138,8 +139,12 @@ jobs:
         run: |
           mkdir -p "$HOME/.nomac"
           touch "$HOME/.nomac/simulator-stock"
-      - name: Run the complete iOS test suite
-        run: bash scripts/ci/ios-tests.sh --disposable-host
+      - name: Run the iOS test suite using conservative impact selection
+        env:
+          IOS_TEST_SELECTION_MODE: ${{ vars.LEDGER_TEST_SELECTION_MODE || 'shadow' }}
+          IOS_TEST_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          IOS_TEST_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: bash scripts/ci/ios-test-selection.sh
       - name: Enforce combined coverage for the exact queued commit
         env:
           EXPECTED_SHA: ${{ github.event.merge_group.head_sha }}
@@ -165,6 +170,15 @@ jobs:
             ${{ env.IOS_TEST_REPORT_DIR }}/ios-timings.tsv
             ${{ env.IOS_TEST_REPORT_DIR }}/xcode-version.txt
             ${{ env.IOS_TEST_REPORT_DIR }}/runtime.txt
+            ${{ env.IOS_TEST_REPORT_DIR }}/selection.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selection-observation.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/selection-observation.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/selected-coverage.md
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/ios-timings.tsv
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/summary.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/executed-tests.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/coverage.json
+            ${{ env.IOS_TEST_REPORT_DIR }}/selected-candidate/xcodebuild-status.txt
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve full iOS diagnostics
@@ -203,11 +217,11 @@ jobs:
           case "$GITHUB_EVENT_NAME" in
             pull_request)
               test "$FAST" = success
-              echo 'Fast Swift and Python checks passed. Full iOS tests and the 70% gate run before merge, in the queue.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'Fast Swift and Python checks passed. The iOS test lane and 70% gate run before merge, in the queue.' >> "$GITHUB_STEP_SUMMARY"
               ;;
             merge_group)
               test "$FULL" = success
-              echo 'Full iOS suite and the 70% combined coverage gate passed on the queued commit.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'Required iOS test lane and the 70% combined application coverage gate passed on the queued commit. See the selection report for execution scope.' >> "$GITHUB_STEP_SUMMARY"
               ;;
             *) exit 1 ;;
           esac
@@ -231,7 +245,7 @@ jobs:
               ;;
             merge_group)
               test "$FULL" = success
-              echo 'The full queued test suite built the Simulator app on the merge-group commit. The downloadable preview is built on the PR.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'The queued test lane built the Simulator app on the merge-group commit. The downloadable preview is built on the PR.' >> "$GITHUB_STEP_SUMMARY"
               ;;
             *) exit 1 ;;
           esac
