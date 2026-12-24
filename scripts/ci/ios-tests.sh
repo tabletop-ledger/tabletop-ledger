@@ -4,11 +4,11 @@ cd "$(dirname "$0")/../.."
 # xcodebuild discovers devices in the default CoreSimulator set. Both CI
 # modes create a fresh simulator and never boot, erase, or reuse existing ones.
 if [[ $# -lt 1 ]]; then
-  echo 'Usage: ios-tests.sh {--disposable-host|--self-hosted-ci|--build-bundle DIR|--shard-bundle DIR NUMBER|--benchmark-build|--benchmark-run}' >&2
+  echo 'Usage: ios-tests.sh {--disposable-host|--self-hosted-ci|--build-bundle DIR|--shard-bundle DIR NUMBER}' >&2
   exit 2
 fi
 case "$1" in
-  --disposable-host|--benchmark-build|--benchmark-run) [[ $# -eq 1 ]] || exit 2 ;;
+  --disposable-host) [[ $# -eq 1 ]] || exit 2 ;;
   --build-bundle) [[ $# -eq 2 ]] || exit 2 ;;
   --shard-bundle)
     [[ $# -eq 3 && "$3" =~ ^[1-3]$ ]] || exit 2
@@ -21,39 +21,10 @@ case "$1" in
     fi
     ;;
   *)
-    echo 'Usage: ios-tests.sh {--disposable-host|--self-hosted-ci|--build-bundle DIR|--shard-bundle DIR NUMBER|--benchmark-build|--benchmark-run}' >&2
+    echo 'Usage: ios-tests.sh {--disposable-host|--self-hosted-ci|--build-bundle DIR|--shard-bundle DIR NUMBER}' >&2
     exit 2
     ;;
 esac
-# Keep the existing serial default until an observed same-host benchmark
-# justifies two workers. Other historical modes must remain serial.
-workers="${IOS_TEST_WORKERS:-1}"
-scheme=GameJournal
-case "$workers" in
-  1) parallel_args=(-parallel-testing-enabled NO) ;;
-  2)
-    [[ "$1" == --disposable-host || "$1" == --benchmark-run ]] || {
-      echo 'Two workers require a disposable Simulator host.' >&2
-      exit 2
-    }
-    # Do not globally override parallelization: the dedicated scheme
-    # enables only UI test targets. App-hosted tests remain serial.
-    scheme=GameJournal-CIParallel
-    parallel_args=(-parallel-testing-worker-count 2)
-    ;;
-  *) echo 'IOS_TEST_WORKERS must be 1 or 2.' >&2; exit 2 ;;
-esac
-if [[ "$1" == --benchmark-build || "$1" == --benchmark-run ]]; then
-  scheme=GameJournal-CIParallel
-fi
-if [[ "$1" == --benchmark-build ]]; then
-  # Build with the parallel-capable scheme's metadata; no tests execute here.
-  parallel_args=(-parallel-testing-worker-count 2)
-fi
-if [[ "$1" == --benchmark-build && -e build/ci/DerivedData ]]; then
-  echo 'Benchmark build requires fresh DerivedData; use a clean disposable checkout.' >&2
-  exit 2
-fi
 report_dir="${IOS_TEST_REPORT_DIR:-build/ci}"
 mkdir -p "$report_dir"
 # CI supplies a new directory per attempt. Keep the guard for manual runs.
@@ -62,8 +33,6 @@ if [[ -e "$report_dir/TestResults.xcresult" ]]; then
   exit 1
 fi
 rm -f "$report_dir/coverage.json" "$report_dir/coverage.md"
-printf '%s\n' "$workers" > "$report_dir/test-workers.txt"
-printf '%s\n' "$scheme" > "$report_dir/test-scheme.txt"
 # XCTest marks a runaway case as failed, captures diagnostics and continues
 # where possible. Keep the existing CI failure/coverage gate intact.
 test_timeout_seconds=180
@@ -85,33 +54,12 @@ next_phase() {
 }
 # Inspect runtime metadata only; never select, erase, or boot an existing device.
 device=''
-device_name=''
 cleanup() {
-  local status=$?
-  record_phase "$status"
+  record_phase "$?"
   if [[ -n "$device" ]]; then
-    if [[ "$workers" == 2 ]]; then
-      # Xcode normally releases its own clones. If a failed parallel run
-      # leaves any behind, only clean clones with this run's UUID in the name.
-      local clones clone
-      clones=$(xcrun simctl list devices --json | python3 -c '
-import json, re, sys
-name = sys.argv[1]
-for devices in json.load(sys.stdin).get("devices", {}).values():
-    for device in devices:
-        if re.fullmatch(r"Clone [0-9]+ of " + re.escape(name), device["name"]):
-            print(device["udid"])
-' "$device_name") || clones=''
-      while IFS= read -r clone; do
-        [[ -n "$clone" && "$clone" != "$device" ]] || continue
-        xcrun simctl shutdown "$clone" >/dev/null 2>&1 || true
-        xcrun simctl delete "$clone" || { if (( status == 0 )); then status=1; fi; }
-      done <<< "$clones"
-    fi
     xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
-    xcrun simctl delete "$device" || { if (( status == 0 )); then status=1; fi; }
+    xcrun simctl delete "$device"
   fi
-  exit "$status"
 }
 trap cleanup EXIT
 xcrun simctl list runtimes --json > "$report_dir/runtimes.json"
@@ -131,21 +79,20 @@ print(max(runtimes, key=lambda r: tuple(map(int, r['version'].split('.'))))['ide
 PY
 )
 printf '%s\n' "$runtime" > "$report_dir/runtime.txt" || true
-# XCTest runs on the runner's native architecture. Keep the
+# XCTest runs on one Simulator in the runner's native architecture. Keep the
 # app and Swift packages on the same slice; the separate preview build is universal.
 simulator_arch=$(uname -m)
 case "$simulator_arch" in
   arm64|x86_64) ;;
   *) printf 'Unsupported Simulator host architecture: %s\n' "$simulator_arch" >&2; exit 2 ;;
 esac
-device_name="Ledger CI $(uuidgen)"
-device=$(xcrun simctl create "$device_name" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")
+device=$(xcrun simctl create "Ledger CI $(uuidgen)" com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$runtime")
 next_phase xcodebuild
 build_args=(
-  -project GameJournal.xcodeproj -scheme "$scheme"
+  -project GameJournal.xcodeproj -scheme GameJournal
   -configuration Debug -destination "platform=iOS Simulator,id=$device"
   -clonedSourcePackagesDirPath build/ci/SourcePackages
-  -disableAutomaticPackageResolution "${parallel_args[@]}"
+  -disableAutomaticPackageResolution -parallel-testing-enabled NO
   -enableCodeCoverage YES "${timeout_args[@]}"
   ARCHS="$simulator_arch" ONLY_ACTIVE_ARCH=YES
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
@@ -155,27 +102,6 @@ test_args=(
 )
 test_status=0
 case "$1" in
-  --benchmark-build)
-    xcodebuild "${build_args[@]}" -derivedDataPath build/ci/DerivedData build-for-testing
-    runs=(build/ci/DerivedData/Build/Products/*.xctestrun)
-    [[ ${#runs[@]} -eq 1 && -f "${runs[0]}" ]]
-    xcodebuild -xctestrun "${runs[0]}" "${test_args[@]}" \
-      -enumerate-tests -test-enumeration-style flat -test-enumeration-format json \
-      -test-enumeration-output-path "$report_dir/test-inventory.json" test-without-building
-    benchmark_metadata=build/ci/DerivedData/ledger-benchmark-meta.txt
-    { git rev-parse HEAD; xcodebuild -version; printf '%s\n' "$runtime" "$simulator_arch"; } > "$benchmark_metadata"
-    exit 0
-    ;;
-  --benchmark-run)
-    # Use the single prebuilt candidate and original scheme's coverage
-    # metadata in both arms, with fresh device and result bundle each time.
-    benchmark_metadata=build/ci/DerivedData/ledger-benchmark-meta.txt
-    [[ -f "$benchmark_metadata" ]] || { echo 'Run --benchmark-build first.' >&2; exit 2; }
-    { git rev-parse HEAD; xcodebuild -version; printf '%s\n' "$runtime" "$simulator_arch"; } > "$report_dir/benchmark-meta.txt"
-    cmp "$benchmark_metadata" "$report_dir/benchmark-meta.txt"
-    xcodebuild "${build_args[@]}" -derivedDataPath build/ci/DerivedData \
-      -resultBundlePath "$report_dir/TestResults.xcresult" test-without-building || test_status=$?
-    ;;
   --build-bundle)
     mkdir -p "$2"
     xcodebuild "${build_args[@]}" -derivedDataPath build/ci/DerivedData build-for-testing

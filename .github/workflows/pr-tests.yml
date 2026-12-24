@@ -163,8 +163,6 @@ jobs:
             ${{ env.IOS_TEST_REPORT_DIR }}/coverage.md
             ${{ env.IOS_TEST_REPORT_DIR }}/*.lcov
             ${{ env.IOS_TEST_REPORT_DIR }}/ios-timings.tsv
-            ${{ env.IOS_TEST_REPORT_DIR }}/test-workers.txt
-            ${{ env.IOS_TEST_REPORT_DIR }}/test-scheme.txt
             ${{ env.IOS_TEST_REPORT_DIR }}/test-timeout-seconds.txt
             ${{ env.IOS_TEST_REPORT_DIR }}/xcode-version.txt
             ${{ env.IOS_TEST_REPORT_DIR }}/runtime.txt

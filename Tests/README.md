@@ -103,13 +103,6 @@ and persisted model invariants in Foundation or app-hosted XCTest using the
 same production code. Do not replace the only UI assertion for an interaction
 with a model assertion. Keep condition-based waits and their failure messages.
 
-The recap cases are scheduled as independent XCTest classes (gallery, sharing
-name, automatic sharing, connection/guest requests, invitation Inbox, group
-invitation status/management, and shared participation). The shared base
-`RecapUITestCase` provides fixtures/helpers only and defines no test methods.
-Historical case names are retained within the new classes; the checked-in
-sharding weights use the new class identifiers.
-
 Common XCTest waits now sample the requested condition immediately, then wait
 0.2 seconds and increase the interval by 1.5x (capped at two seconds) until the
 original monotonic deadline. The helper never shortens a caller's deadline.
@@ -127,6 +120,11 @@ accessibility, and independent invite and recap visibility.
 The actual mixed UI dismissal action remains exercised by the standard-size
 invite/recap navigation journey. The original accessibility-size navigation
 checks are unchanged; repeated persistence and cancellation assertions run below the UI.
+
+CI caps each XCTest at 180 seconds (default and maximum). XCTest reports a
+timeout as a failing case with diagnostics; the full-test and 70% coverage gates
+remain required. The serial test run records its timeout in
+`test-timeout-seconds.txt`.
 
 Some manual design screenshots are opt-in. Prefix your focused `xcodebuild … test`
 command with `TEST_RUNNER_LEDGER_UI_EVIDENCE_SCREENSHOTS=1`, or set
@@ -181,7 +179,7 @@ The existing iPhone suite and coverage gate still run on iPhone. The iPad UI cas
     -derivedDataPath build/ipad/DerivedData -disableAutomaticPackageResolution \
     -parallel-testing-enabled NO -enableCodeCoverage YES \
     -only-testing:GameJournalUITests/IPadSessionUITests \
-    -only-testing:GameJournalUITests/RecapShareNameUITests/testShareSheetCancellationKeepsPhotoSelectionAndSavedJournal \
+    -only-testing:GameJournalUITests/SessionRecapUITests/testShareSheetCancellationKeepsPhotoSelectionAndSavedJournal \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO test
 )
 ```
@@ -367,9 +365,7 @@ so those attempts provided no paired measurement.
 
 ## Recap and session navigation (GH-95)
 
-The GH-95 recap/navigation cases now span `SessionRecapUITests` and
-`RecapShareNameUITests`. At the time of that optimization they used four seeded
-journals and six app launches, including
+`SessionRecapUITests` uses four seeded journals and six app launches, including
 two verification relaunches. It previously used seven journals and nine
 launches.
 
@@ -600,7 +596,7 @@ session editor and verifies that sharing stays off after relaunch.
 stays available while scrolling to the policy link and primary action at the
 largest text size, then skips and checks Settings.
 The display-name test also checks the policy link when analytics is unavailable.
-`RecapShareNameUITests.testShareSheetCancellationKeepsPhotoSelectionAndSavedJournal`
+`SessionRecapUITests.testShareSheetCancellationKeepsPhotoSelectionAndSavedJournal`
 chooses **Skip for now** and verifies dismissal after relaunch.
 
 `StoreTests.testAnalyticsConsent` opens fresh consent stores with isolated
@@ -631,7 +627,7 @@ accessibility label and count on Profile’s Played with stat and taps it to ope
 the Players tab with either the player list or its empty state.
 `SessionEditorUITests` checks title suggestions, keyboard dismissal, manual
 entry, player search and the session photo gallery.
-`RecapShareNameUITests` opens a saved session from History and verifies the recap
+`SessionRecapUITests` opens a saved session from History and verifies the recap
 preview, native share sheet, and saved journal bytes after dismissal.
 
 `Tests/main.swift` and `Tests/StoreTests.swift` run as separate Foundation
