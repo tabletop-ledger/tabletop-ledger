@@ -11,17 +11,13 @@ import sys
 import tempfile
 from urllib.parse import urlencode
 
-from testflight import AppStore, GITHUB, MARKETING_VERSION, output, request
+from testflight import AppStore, GITHUB, MARKETING_VERSION, APPROVED_VERSION_STATES, output, request
 from testflight_inputs import APP, PROJECT, SCHEME
 
 
 REPOSITORY = "tabletop-ledger/tabletop-ledger"
 PROJECT_FILE = f"{PROJECT}/project.pbxproj"
-APPROVED_STATES = {
-    "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE",
-    "PROCESSING_FOR_APP_STORE", "PROCESSING_FOR_DISTRIBUTION",
-    "READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION",
-}
+APPROVED_STATES = APPROVED_VERSION_STATES
 
 
 class WorkflowError(ValueError):
