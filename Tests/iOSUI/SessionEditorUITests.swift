@@ -25,15 +25,15 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertFalse(detail.scrollViews["session-photo-strip"].exists)
         XCTAssertEqual(detail.buttons["Photo 1"].identifier, "session-photo-\(photo.id.uuidString)")
         detail.buttons["Photo 1"].tap()
-        XCTAssertTrue(app.navigationBars["1 of 1"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["1 of 1"].appears(within: 8))
         XCTAssertFalse(app.buttons["Previous photo"].exists)
         XCTAssertFalse(app.buttons["Next photo"].exists)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars[single.game].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars[single.game].appears(within: 8))
         app.returnToHistoryFromSession()
 
         openSession(empty, in: app)
-        XCTAssertTrue(detail.staticTexts["Players & scores"].waitForExistence(timeout: 8))
+        XCTAssertTrue(detail.staticTexts["Players & scores"].appears(within: 8))
         XCTAssertFalse(savedCount.exists)
         XCTAssertFalse(detail.staticTexts["Session photos"].exists)
         editSession(in: app)
@@ -71,8 +71,8 @@ final class SessionEditorUITests: XCTestCase {
         attachScreenshot(of: app, named: "GH122-Session-Photo-Editor")
 
         app.tapSaveSession()
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.navigationBars[empty.game].waitForExistence(timeout: 8))
+        XCTAssertTrue(editor.disappears(within: 8))
+        XCTAssertTrue(app.navigationBars[empty.game].appears(within: 8))
         XCTAssertTrue(savedCount.hasLabel("3 attached", within: 8))
         XCTAssertEqual(detail.buttons["Photo 1"].identifier, first)
         XCTAssertEqual(detail.buttons["Photo 2"].identifier, second)
@@ -80,15 +80,15 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertFalse(detail.buttons["Actions for photo 1"].exists)
         attachScreenshot(of: app, named: "GH122-Saved-Session-Gallery")
         detail.buttons["Photo 3"].tap()
-        XCTAssertTrue(app.navigationBars["3 of 3"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["3 of 3"].appears(within: 8))
         XCTAssertFalse(app.buttons["Next photo"].isEnabled)
         let previous = app.buttons["Previous photo"]
         XCTAssertTrue(previous.becomesHittable(within: 8))
         previous.tap()
-        XCTAssertTrue(app.navigationBars["2 of 3"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["2 of 3"].appears(within: 8))
         XCTAssertTrue(app.buttons["Next photo"].isEnabled)
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.navigationBars[empty.game].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars[empty.game].appears(within: 8))
 
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "TABLETOP_LEDGER_TEST_JOURNAL_JSON")
@@ -112,7 +112,7 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertEqual(secondPhoto.identifier, second)
         secondActions.tap()
         let current = app.buttons["Currently the Main Image"]
-        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        XCTAssertTrue(current.appears(within: 5))
         XCTAssertFalse(current.isEnabled)
         XCTAssertFalse(setMain.exists)
         XCTAssertTrue(delete.becomesHittable(within: 5))
@@ -123,8 +123,8 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertEqual(firstPhoto.identifier, first)
         XCTAssertEqual(secondPhoto.identifier, third)
         discardChanges(in: app)
-        XCTAssertTrue(editor.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(app.navigationBars[empty.game].buttons["session-actions"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(editor.disappears(within: 8))
+        XCTAssertTrue(app.navigationBars[empty.game].buttons["session-actions"].firstMatch.appears(within: 8))
         XCTAssertTrue(savedCount.hasLabel("3 attached", within: 8))
         XCTAssertEqual(detail.buttons["Photo 2"].identifier, second)
     }
@@ -184,7 +184,7 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You’re offline. Your saved expansions are still here."].exists)
         app.buttons["Riverboats"].tap()
         enter("Solstice Pack\n", into: app.textFields["Expansion name"], in: app)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.disappears(within: 8))
         XCTAssertTrue(app.staticTexts["2 selected"].exists)
         app.buttons["Done"].tap()
         XCTAssertTrue(row.becomesHittable(within: 8))
@@ -229,13 +229,13 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertTrue(row.becomesHittable(within: 8))
         XCTAssertEqual(row.value as? String, "1 selected, Lighthouse")
         enter("Orchard\n", into: title, in: app, replacing: "Willow Bay")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.disappears(within: 8))
         XCTAssertEqual(row.value as? String, "Optional")
         row.tap()
         XCTAssertTrue(name.becomesHittable(within: 8))
         XCTAssertFalse(empty.exists)
         enter("The Mill\n", into: name, in: app)
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.disappears(within: 8))
         app.buttons["Done"].tap()
         app.tapSaveSession()
         declineFirstSaveSync(in: app)
@@ -246,7 +246,7 @@ final class SessionEditorUITests: XCTestCase {
         let decline = app.buttons["Not now"]
         XCTAssertTrue(decline.becomesHittable(within: 8))
         decline.tap()
-        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(decline.disappears(within: 5))
     }
 
     private func captureExpansions(_ app: XCUIApplication, _ state: String) {
@@ -282,7 +282,7 @@ final class SessionEditorUITests: XCTestCase {
         func chooseEdition() {
             XCTAssertTrue(choice.becomesHittable(within: 5))
             choice.tap()
-            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+            XCTAssertTrue(app.keyboards.firstMatch.disappears(within: 10))
             XCTAssertEqual(title.value as? String, "Dune")
             XCTAssertFalse(choice.exists)
         }
@@ -306,7 +306,7 @@ final class SessionEditorUITests: XCTestCase {
         title.typeText("Dusk")
         XCTAssertTrue(choice.becomesHittable(within: 5))
         app.keyboards.firstMatch.buttons["Done"].tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.keyboards.firstMatch.disappears(within: 10))
         app.tapSaveSession()
         XCTAssertTrue(app.navigationBars["Dusk"].appears(within: 8))
 
@@ -352,16 +352,16 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertFalse(suggestion.frame.intersects(other.frame))
         suggestion.tap()
         XCTAssertEqual(title.value as? String, riverglass.game)
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 15), "Selecting a title should dismiss the keyboard")
+        XCTAssertTrue(keyboard.disappears(within: 15), "Selecting a title should dismiss the keyboard")
         XCTAssertFalse(recentGames.exists)
 
         let manualTitle = "Atlas of Glass"
         enter(manualTitle, into: title, in: app, replacing: riverglass.game)
-        XCTAssertTrue(recentGames.waitForNonExistence(timeout: 5), "An unmatched title should hide suggestions")
+        XCTAssertTrue(recentGames.disappears(within: 5), "An unmatched title should hide suggestions")
         let done = keyboard.buttons["Done"]
         XCTAssertTrue(done.becomesHittable(within: 5))
         done.tap()
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 15), "Done should dismiss the keyboard")
+        XCTAssertTrue(keyboard.disappears(within: 15), "Done should dismiss the keyboard")
         XCTAssertEqual(title.value as? String, manualTitle)
         app.tapSaveSession()
         let detail = app.navigationBars[manualTitle]
@@ -401,9 +401,9 @@ final class SessionEditorUITests: XCTestCase {
     func testConnectionPickerAndInviteReview() throws {
         let (app, _) = try connectionFixture("connected")
         let logGame = app.buttons["Log game"]
-        XCTAssertTrue(logGame.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(logGame.becomesHittable(within: 15))
         logGame.tap()
-        XCTAssertTrue(app.navigationBars["Log a game"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Log a game"].appears(within: 8))
         enter("Fern Garden\n", into: app.textFields["Game name"], in: app)
         enter("44\n", into: app.textFields["Score for Rowan Pine"], in: app)
         let search = app.textFields["player-search"]
@@ -411,36 +411,36 @@ final class SessionEditorUITests: XCTestCase {
         search.tap()
         let connected = app.buttons["Add Cora Moss (2)"]
         let other = app.buttons["Add Cora Moss (1)"]
-        XCTAssertTrue(connected.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(connected.becomesHittable(within: 8))
         XCTAssertEqual(connected.value as? String, "Connected for sharing")
         XCTAssertEqual(other.value as? String, "Played before")
         attachScreenshot(of: app, named: "issue-118-recent")
         search.typeText("Cora")
         let contact = app.buttons["Add Cora Lake"]
-        XCTAssertTrue(contact.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(contact.becomesHittable(within: 8))
         XCTAssertEqual(contact.value as? String, "Contacts")
         XCTAssertEqual(connected.value as? String, "Connected for sharing")
         XCTAssertEqual(other.value as? String, "Played before")
         XCTAssertEqual(app.buttons.matching(identifier: "Add Cora Moss (2)").count, 1)
         attachScreenshot(of: app, named: "issue-118-picker")
         connected.tap()
-        XCTAssertTrue(app.textFields["Score for Cora Moss (2)"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.textFields["Score for Cora Moss (2)"].appears(within: 6))
         XCTAssertFalse(app.buttons["invite-connected-player"].exists)
         enter("Cora", into: search, in: app)
         let chosen = app.buttons["Cora Moss (2)"]
-        XCTAssertTrue(chosen.waitForExistence(timeout: 6))
+        XCTAssertTrue(chosen.appears(within: 6))
         XCTAssertFalse(chosen.isEnabled)
         search.typeText("\n")
         enter("51\n", into: app.textFields["Score for Cora Moss (2)"], in: app)
         app.buttons["Winner for Cora Moss (2)"].tap()
         app.tapSaveSession()
         let invite = app.buttons["invite-to-session"]
-        XCTAssertTrue(invite.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(invite.becomesHittable(within: 10))
         XCTAssertFalse(app.buttons["invite-connected-player"].exists)
         XCTAssertFalse(app.buttons["manage-session-access"].exists)
         attachScreenshot(of: app, named: "issue-118-saved-invite")
         invite.tap()
-        XCTAssertTrue(app.navigationBars["Invite to session"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Invite to session"].appears(within: 8))
         let review = app.buttons["group-invitations"]
         let player = app.buttons["invite-player-1"]
         XCTAssertTrue(player.label.contains("Connected"))
@@ -450,17 +450,17 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertFalse(app.textFields["invite-email-1"].exists)
         review.tap()
         let bar = app.navigationBars["Review invitations"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        XCTAssertTrue(bar.appears(within: 6))
         XCTAssertTrue(app.staticTexts["Cora Moss (2)"].exists)
         XCTAssertTrue(app.staticTexts["“Did you play as Cora Moss?”"].exists)
         XCTAssertTrue(app.staticTexts["Player 2 · Score 51"].exists)
         attachScreenshot(of: app, named: "issue-217-suggestion")
         XCTAssertEqual(app.buttons["create-invitations"].label, "Create 1 invitation")
         bar.buttons.firstMatch.tap()
-        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(review.becomesHittable(within: 5))
         app.buttons["invite-viewer-1"].tap()
         review.tap()
-        XCTAssertTrue(bar.waitForExistence(timeout: 6))
+        XCTAssertTrue(bar.appears(within: 6))
         XCTAssertTrue(app.staticTexts["View only"].exists)
         XCTAssertFalse(app.staticTexts["“Did you play as Cora Moss?”"].exists)
         XCTAssertEqual(app.buttons["create-invitations"].label, "Create 1 invitation")
@@ -471,7 +471,7 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertTrue(app.buttons["invite-suggest-1"].isSelected)
         XCTAssertFalse(app.buttons["Choose someone else"].exists)
         app.navigationBars["Invite to session"].buttons.firstMatch.tap()
-        XCTAssertTrue(invite.waitForExistence(timeout: 6))
+        XCTAssertTrue(invite.appears(within: 6))
         XCTAssertFalse(app.buttons["manage-session-access"].exists)
     }
 
@@ -482,33 +482,33 @@ final class SessionEditorUITests: XCTestCase {
                              environment: ["TABLETOP_LEDGER_TEST_CONNECTIONS": "connected",
                                            "TABLETOP_LEDGER_TEST_CONTACTS": #"["Noor Finch"]"#])
         let logGame = app.buttons["Log game"]
-        XCTAssertTrue(logGame.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(logGame.becomesHittable(within: 15))
         logGame.tap()
-        XCTAssertTrue(app.navigationBars["Log a game"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Log a game"].appears(within: 8))
         enter("River Walk\n", into: app.textFields["Game name"], in: app)
         enter("Noor", into: app.textFields["player-search"], in: app)
         let contact = app.buttons.matching(NSPredicate(format: "label == %@ AND value == %@", "Add Noor Finch", "Contacts")).firstMatch
-        XCTAssertTrue(contact.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(contact.becomesHittable(within: 6))
         contact.tap()
         let different = app.buttons["Add as a different player"]
-        XCTAssertTrue(different.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(different.becomesHittable(within: 6))
         different.tap()
-        XCTAssertTrue(app.textFields["Score for Noor Finch (2)"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.textFields["Score for Noor Finch (2)"].appears(within: 6))
         app.tapSaveSession()
-        XCTAssertTrue(app.buttons["invite-to-session"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["invite-to-session"].appears(within: 8))
         XCTAssertFalse(app.buttons["invite-connected-player"].exists)
     }
 
     func testDecliningConnectionKeepsRecapAndStatsChoice() throws {
         let (app, _) = try connectionFixture("confirm")
         let row = app.buttons["history-shared-session"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(row.appears(within: 15))
         reveal(row, in: app)
         row.tap()
         let decline = app.buttons["Decline"]
-        XCTAssertTrue(decline.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(decline.becomesHittable(within: 8))
         decline.tap()
-        XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(decline.disappears(within: 5))
         XCTAssertTrue(app.navigationBars["Shared session"].exists)
         XCTAssertTrue(app.staticTexts["Birch Isles"].exists)
         XCTAssertTrue(app.buttons["count-shared-session"].exists)
@@ -520,11 +520,11 @@ final class SessionEditorUITests: XCTestCase {
         openSession(session, in: app)
         app.buttons["invite-to-session"].tap()
         let ask = app.buttons["Ask to connect"]
-        XCTAssertTrue(ask.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(ask.becomesHittable(within: 8))
         XCTAssertTrue(app.staticTexts["Remember Cora Moss (2)?"].exists)
         attachScreenshot(of: app, named: "issue-118-ask")
         ask.tap()
-        XCTAssertTrue(app.staticTexts["Pending"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Pending"].appears(within: 6))
         XCTAssertTrue(app.buttons["Cancel request for Cora Moss (2)"].exists)
         XCTAssertFalse(ask.exists)
         attachScreenshot(of: app, named: "issue-220-session")
@@ -534,14 +534,14 @@ final class SessionEditorUITests: XCTestCase {
         openConnections(in: app, incoming: false)
         XCTAssertFalse(ask.exists)
         let cancel = app.buttons["Cancel request for Cora Moss (2)"]
-        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(cancel.becomesHittable(within: 6))
         cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(cancel.disappears(within: 6))
     }
 
     private func openConnections(in app: XCUIApplication, incoming: Bool) {
         let me = app.tabBars.buttons["Me"]
-        XCTAssertTrue(me.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        XCTAssertTrue(me.becomesHittable(within: 12))
         me.tap()
         XCTAssertEqual(me.value as? String ?? "", "")
         if incoming { attachScreenshot(of: app, named: "issue-220-me") }
@@ -553,19 +553,19 @@ final class SessionEditorUITests: XCTestCase {
         openSession(session, in: app)
         app.buttons["invite-to-session"].tap()
         let later = app.buttons["Not now"]
-        XCTAssertTrue(later.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(later.becomesHittable(within: 6))
         later.tap()
         XCTAssertFalse(app.buttons["Ask to connect"].exists)
         app.navigationBars["Invite to session"].buttons.firstMatch.tap()
         app.returnToHistoryFromSession()
         openConnections(in: app, incoming: false)
         let ask = app.buttons["Ask to connect"]
-        XCTAssertTrue(ask.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(ask.becomesHittable(within: 5))
         XCTAssertTrue(app.staticTexts["Cora Moss (2)"].exists)
         XCTAssertTrue(app.staticTexts["Player 2 · Score 57 · Winner"].exists)
         ask.tap()
         let cancel = app.buttons["Cancel request for Cora Moss (2)"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(cancel.appears(within: 5))
         XCTAssertFalse(ask.exists)
         app.navigationBars["Sharing connections"].buttons.firstMatch.tap()
         XCTAssertEqual(app.buttons["sharing-connections"].value as? String ?? "", "")
@@ -573,9 +573,9 @@ final class SessionEditorUITests: XCTestCase {
         app.tabBars.buttons["History"].tap()
         openSession(session, in: app)
         app.buttons["invite-to-session"].tap()
-        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(cancel.becomesHittable(within: 5))
         cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(cancel.disappears(within: 5))
         XCTAssertTrue(app.buttons["manage-session-access"].exists)
     }
 
@@ -583,27 +583,27 @@ final class SessionEditorUITests: XCTestCase {
         let (app, _) = try connectionFixture("requests")
         openConnections(in: app, incoming: true)
         let connect = app.buttons["Connect"]
-        XCTAssertTrue(connect.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(connect.becomesHittable(within: 6))
         XCTAssertTrue(app.staticTexts["Hazel Brooke wants to remember you as Rowan for future invites."].exists)
         XCTAssertTrue(app.buttons["View recap for Birch Isles"].exists)
         XCTAssertTrue(app.buttons["Decline"].exists)
         attachScreenshot(of: app, named: "issue-220-reply")
         connect.tap()
-        XCTAssertTrue(connect.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(connect.disappears(within: 5))
         XCTAssertFalse(app.staticTexts["Needs your reply"].exists)
         XCTAssertTrue(app.buttons["Disconnect from Hazel Brooke"].exists)
         app.navigationBars["Sharing connections"].buttons.firstMatch.tap()
         let settingsLink = app.buttons["sharing-connections"]
-        XCTAssertTrue(settingsLink.waitForExistence(timeout: 6))
+        XCTAssertTrue(settingsLink.appears(within: 6))
         XCTAssertEqual(settingsLink.value as? String ?? "", "")
         attachScreenshot(of: app, named: "issue-220-resolved")
         app.navigationBars["Settings"].buttons.firstMatch.tap()
         app.tabBars.buttons["History"].tap()
         let row = app.buttons["history-shared-session"]
-        XCTAssertTrue(row.waitForExistence(timeout: 6))
+        XCTAssertTrue(row.appears(within: 6))
         reveal(row, in: app)
         row.tap()
-        XCTAssertTrue(app.buttons["count-shared-session"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["count-shared-session"].appears(within: 6))
         XCTAssertFalse(app.buttons["Decline"].exists)
     }
 
@@ -612,18 +612,18 @@ final class SessionEditorUITests: XCTestCase {
         openConnections(in: app, incoming: false)
         let decline = app.buttons["Decline"]
         let connect = app.buttons["Connect"]
-        XCTAssertTrue(decline.waitForExistence(timeout: 8))
+        XCTAssertTrue(decline.appears(within: 8))
         reveal(decline, in: app)
         XCTAssertGreaterThanOrEqual(decline.frame.height, 44)
         XCTAssertLessThan(decline.frame.maxY, connect.frame.minY)
         XCTAssertLessThanOrEqual(connect.frame.maxX, app.frame.maxX)
         decline.tap()
-        XCTAssertTrue(decline.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(decline.disappears(within: 6))
         XCTAssertFalse(app.staticTexts["Needs your reply"].exists)
         XCTAssertTrue(app.buttons["Ask to connect"].exists)
         app.navigationBars["Sharing connections"].buttons.firstMatch.tap()
         let link = app.buttons["sharing-connections"]
-        XCTAssertTrue(link.waitForExistence(timeout: 6))
+        XCTAssertTrue(link.appears(within: 6))
         XCTAssertEqual(link.value as? String ?? "", "")
     }
 
@@ -631,19 +631,19 @@ final class SessionEditorUITests: XCTestCase {
         let (app, _) = try connectionFixture("requests")
         openConnections(in: app, incoming: true)
         app.buttons["View recap for Birch Isles"].tap()
-        XCTAssertTrue(app.navigationBars["Shared session"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.navigationBars["Shared session"].appears(within: 6))
         app.buttons["Decline"].tap()
-        XCTAssertTrue(app.buttons["Decline"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Decline"].disappears(within: 5))
         XCTAssertTrue(app.buttons["count-shared-session"].exists)
         app.navigationBars["Shared session"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Players you can ask"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["Players you can ask"].appears(within: 6))
         XCTAssertFalse(app.staticTexts["Needs your reply"].exists)
         XCTAssertTrue(app.buttons["Ask to connect"].exists)
         let cancel = app.buttons["Cancel request for Finch Reed"]
-        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(cancel.becomesHittable(within: 6))
         attachScreenshot(of: app, named: "issue-220-ask")
         cancel.tap()
-        XCTAssertTrue(cancel.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(cancel.disappears(within: 6))
         app.navigationBars["Sharing connections"].buttons.firstMatch.tap()
         XCTAssertEqual(app.buttons["sharing-connections"].value as? String ?? "", "")
     }
@@ -651,24 +651,24 @@ final class SessionEditorUITests: XCTestCase {
     func testConnectAndDisconnectWithoutCounting() throws {
         let (app, _) = try connectionFixture("confirm")
         let row = app.buttons["history-shared-session"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        XCTAssertTrue(row.appears(within: 15))
         reveal(row, in: app)
         row.tap()
         let connect = app.buttons["Connect"]
-        XCTAssertTrue(connect.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(connect.becomesHittable(within: 8))
         XCTAssertTrue(app.buttons["Decline"].exists)
         attachScreenshot(of: app, named: "issue-118-confirm")
         connect.tap()
-        XCTAssertTrue(connect.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(connect.disappears(within: 5))
         XCTAssertTrue(app.buttons["count-shared-session"].exists)
         XCTAssertFalse(app.buttons["stop-counting"].exists)
         app.navigationBars["Shared session"].buttons.firstMatch.tap()
 
         let players = app.tabBars.buttons["Players"]
-        XCTAssertTrue(players.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(players.becomesHittable(within: 8))
         players.tap()
         let connected = app.buttons["Cora Moss (2)"]
-        XCTAssertTrue(connected.waitForExistence(timeout: 8))
+        XCTAssertTrue(connected.appears(within: 8))
         XCTAssertTrue(connected.images["link"].exists)
         XCTAssertTrue(connected.staticTexts["Connected for sharing"].exists)
         let count = connected.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 '")).firstMatch.label
@@ -677,32 +677,32 @@ final class SessionEditorUITests: XCTestCase {
         XCTAssertEqual(app.staticTexts.matching(identifier: "Connected for sharing").count, 1)
 
         let profile = app.tabBars.buttons["Me"]
-        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(profile.becomesHittable(within: 8))
         profile.tap()
         app.buttons["profile-settings"].tap()
         app.buttons["sharing-connections"].tap()
         let owner = app.buttons["Disconnect from Cora Moss (2)"]
         let guest = app.buttons["Disconnect from Owner of Birch Isles"]
-        XCTAssertTrue(owner.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(owner.becomesHittable(within: 8))
         XCTAssertTrue(guest.isHittable)
         attachScreenshot(of: app, named: "issue-118-disconnect")
         guest.tap()
-        XCTAssertTrue(guest.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(guest.disappears(within: 5))
         XCTAssertTrue(owner.exists)
         owner.tap()
-        XCTAssertTrue(owner.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(owner.disappears(within: 5))
         // The accepted invitation stays eligible for a fresh, explicit request from Me.
-        XCTAssertTrue(app.buttons["Ask to connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Ask to connect"].appears(within: 5))
         XCTAssertFalse(app.staticTexts["Players you invite"].exists)
         XCTAssertFalse(app.staticTexts["People who invite you"].exists)
         XCTAssertFalse(app.staticTexts["Sent requests"].exists)
 
         app.navigationBars["Sharing connections"].buttons.firstMatch.tap()
         app.navigationBars["Settings"].buttons.firstMatch.tap()
-        XCTAssertTrue(players.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(players.becomesHittable(within: 8))
         players.tap()
         let disconnected = app.buttons["Cora Moss (2), \(count)"]
-        XCTAssertTrue(disconnected.waitForExistence(timeout: 8))
+        XCTAssertTrue(disconnected.appears(within: 8))
         XCTAssertFalse(disconnected.staticTexts["Connected for sharing"].exists)
         XCTAssertFalse(disconnected.images["link"].exists)
     }
@@ -719,9 +719,9 @@ final class SessionEditorUITests: XCTestCase {
         enter("71\n", into: score, in: app, replacing: "17")
         addPlayersFromSearch(in: app)
         app.tapSaveSession()
-        XCTAssertTrue(app.scrollViews["session-editor-scroll"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.scrollViews["session-editor-scroll"].disappears(within: 8))
         let detail = app.scrollViews["session-detail-scroll"]
-        XCTAssertTrue(detail.staticTexts["71"].waitForExistence(timeout: 8))
+        XCTAssertTrue(detail.staticTexts["71"].appears(within: 8))
         XCTAssertTrue(detail.staticTexts["Callum Alder"].exists)
         XCTAssertTrue(detail.staticTexts["Calla Moss"].exists)
         XCTAssertEqual(detail.staticTexts.matching(identifier: "No score").count, 2)
@@ -733,20 +733,20 @@ final class SessionEditorUITests: XCTestCase {
         enter("  cAl  ", into: search, in: app)
         let journalMatch = app.buttons["Add Calla Moss"]
         let contactMatch = app.buttons["Add Callum Alder"]
-        XCTAssertTrue(journalMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        XCTAssertTrue(contactMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(journalMatch.becomesHittable(within: 5))
+        XCTAssertTrue(contactMatch.becomesHittable(within: 5))
         XCTAssertEqual(journalMatch.value as? String, "Played before")
         XCTAssertEqual(contactMatch.value as? String, "Contacts")
         attachEditor("GH85-Player-Search-Matches", in: app)
 
         contactMatch.tap()
         assertBlank(app.textFields["Score for Callum Alder"])
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(keyboard.disappears(within: 10))
         assertBlank(search)
 
         enter("callum", into: search, in: app)
         let inGame = app.buttons["Callum Alder"]
-        XCTAssertTrue(inGame.waitForExistence(timeout: 5))
+        XCTAssertTrue(inGame.appears(within: 5))
         XCTAssertEqual(inGame.value as? String, "In this game")
         XCTAssertFalse(inGame.isEnabled)
         XCTAssertEqual(app.buttons.matching(identifier: "Callum Alder").count, 1)
@@ -755,11 +755,11 @@ final class SessionEditorUITests: XCTestCase {
         assertBlank(search)
         XCTAssertTrue(journalMatch.exists)
         search.typeText("\n")
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(keyboard.disappears(within: 10))
         XCTAssertFalse(journalMatch.exists)
 
         enter("moss", into: search, in: app)
-        XCTAssertTrue(journalMatch.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(journalMatch.becomesHittable(within: 5))
         journalMatch.tap()
         assertBlank(app.textFields["Score for Calla Moss"])
     }

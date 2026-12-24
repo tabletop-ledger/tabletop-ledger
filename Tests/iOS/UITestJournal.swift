@@ -349,7 +349,7 @@ enum UITestJournal {
         return sharing
     }
 
-    private static func longInbox(journal: JournalStore, url: URL, caughtUp: Bool) -> SessionSharing {
+    static func longInbox(journal: JournalStore, url: URL, caughtUp: Bool) -> SessionSharing {
         let transport = SyntheticInbox()
         let sharing = SessionSharing(journal: journal, containerID: nil, removalsURL: url, inboxTransport: transport)
         let match = SyntheticMatch(owner: journal, session: journal.data.sessions[0])

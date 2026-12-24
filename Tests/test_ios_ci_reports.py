@@ -48,6 +48,7 @@ set -eu
 if [[ "$1" == -version ]]; then echo fixture-xcode; exit 0; fi
 args=" $* "
 [[ "$args" == *" ARCHS=${FIXTURE_ARCH:-arm64} "* && "$args" == *" ONLY_ACTIVE_ARCH=YES "* ]]
+[[ "$args" == *" -test-timeouts-enabled YES "* && "$args" == *" -default-test-execution-time-allowance 180 "* && "$args" == *" -maximum-test-execution-time-allowance 180 "* ]]
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == -resultBundlePath ]]; then
     mkdir "$2"
@@ -85,6 +86,7 @@ exit 2
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((report / "TestResults.xcresult").is_dir())
+                self.assertEqual((report / "test-timeout-seconds.txt").read_text().strip(), "180")
                 self.assertEqual((report / "coverage.json").read_text(), '{"targets":[]}\n')
                 timings = (report / "ios-timings.tsv").read_text().splitlines()
                 self.assertEqual([line.split("\t")[0] for line in timings],
@@ -134,6 +136,7 @@ exit 2
         self.assertEqual(set(compact["with"]["path"].splitlines()), {
             directory + name for name in ("summary.json", "executed-tests.json", "coverage.json",
                                           "coverage.md", "*.lcov", "ios-timings.tsv",
+                                          "test-timeout-seconds.txt",
                                           "xcode-version.txt", "runtime.txt",
                                           "selection.json", "selection-observation.json",
                                           "selected-candidate/selection-observation.json",

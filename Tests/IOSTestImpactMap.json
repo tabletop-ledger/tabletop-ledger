@@ -121,7 +121,6 @@
       "testLinkPlayersInlineFromSharedRecap",
       "testMixedInboxAtAccessibilitySize",
       "testMixedInboxDeclineAndAskUseExistingConnections",
-      "testMixedInboxDismissalSurvivesRelaunch",
       "testMixedPlayerInvitationsAndAddLater",
       "testOwnerApprovesGuestInInbox",
       "testOwnerDeclinesGuestWithAccessibilityText",

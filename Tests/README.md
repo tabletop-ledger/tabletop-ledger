@@ -185,6 +185,29 @@ and persisted model invariants in Foundation or app-hosted XCTest using the
 same production code. Do not replace the only UI assertion for an interaction
 with a model assertion. Keep condition-based waits and their failure messages.
 
+Common XCTest waits now sample the requested condition immediately, then wait
+0.2 seconds and increase the interval by 1.5x (capped at two seconds) until the
+original monotonic deadline. The helper never shortens a caller's deadline.
+Tests requiring native predicate expectations retain their existing waits.
+`ApplicationTests.testUIWaitReturnsImmediatelyAndBoundsBackoff` verifies the
+policy with a simulated clock.
+
+Mixed Inbox dismissal across service reconstruction and the repeated
+decline/ask/cancel permutation are now covered by hosted
+`testMixedInboxDismissalPersistsWithoutChangingRecapsOrUnreadItems` and
+`testMixedInboxConnectionActionsKeepOtherItems`, using the same synthetic
+mixed Inbox fixture. The UI still tests dismissal/relaunch and manual request
+navigation in the smaller connection Inbox, mixed Inbox decline/ask routing,
+accessibility, and independent invite and recap visibility.
+The actual mixed UI dismissal action remains exercised by the standard-size
+invite/recap navigation journey. The original accessibility-size navigation
+checks are unchanged; repeated persistence and cancellation assertions run below the UI.
+
+CI caps each XCTest at 180 seconds (default and maximum). XCTest reports a
+timeout as a failing case with diagnostics; the full-test and 70% coverage gates
+remain required. The serial test run records its timeout in
+`test-timeout-seconds.txt`.
+
 Some manual design screenshots are opt-in. Prefix your focused `xcodebuild … test`
 command with `TEST_RUNNER_LEDGER_UI_EVIDENCE_SCREENSHOTS=1`, or set
 `LEDGER_UI_EVIDENCE_SCREENSHOTS=1` in the UI test runner's Xcode environment.
