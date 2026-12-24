@@ -35,7 +35,7 @@ final class ProfileUITests: XCTestCase {
         link.tap()
 
         let browser = app.navigationBars["All Sessions"]
-        XCTAssertTrue(browser.waitForExistence(timeout: 8))
+        XCTAssertTrue(browser.appears(within: 8))
         let browserTitle = browser.staticTexts["All Sessions"]
         let filters = browser.buttons["session-filters"]
         XCTAssertTrue(browserTitle.exists)
@@ -44,7 +44,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["5 logged sessions"].exists)
         XCTAssertTrue(app.staticTexts["Juniper Post"].exists, "Expected the session without Me in the unfiltered list")
         browser.buttons.firstMatch.tap()
-        XCTAssertTrue(profile.waitForExistence(timeout: 8))
+        XCTAssertTrue(profile.appears(within: 8))
         XCTAssertTrue(link.exists)
 
         openSettings(in: app)
@@ -55,7 +55,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertEqual(editName.value as? String, me.name)
         editName.tap()
         let rename = app.alerts["Your name"]
-        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        XCTAssertTrue(rename.appears(within: 5))
         let name = rename.textFields["Name"]
         XCTAssertEqual(name.value as? String, me.name)
         // The alert focuses its text field. Tapping it again can open the edit menu over Save.
@@ -66,12 +66,12 @@ final class ProfileUITests: XCTestCase {
         wait(for: [draftEntered], timeout: 5)
 
         let save = rename.buttons["Save"]
-        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(save.becomesHittable(within: 5))
         save.tap()
-        XCTAssertTrue(rename.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(rename.disappears(within: 5))
         XCTAssertEqual(editName.value as? String, newName)
         app.navigationBars["Settings"].buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[newName].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars[newName].appears(within: 8))
     }
 
     func testAccessibilityTextShowsDatedWeeksAndSummary() throws {
@@ -108,25 +108,25 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(profileElement("profile-most-played-with", in: app).label.contains("No shared sessions yet"))
 
         let games = app.buttons["profile.games-played"]
-        XCTAssertTrue(games.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(games.becomesHittable(within: 8))
         XCTAssertEqual(games.value as? String, "0")
         games.tap()
         let gameList = app.navigationBars["Games Played"]
-        XCTAssertTrue(gameList.waitForExistence(timeout: 8))
+        XCTAssertTrue(gameList.appears(within: 8))
         XCTAssertTrue(app.staticTexts["No games yet"].exists)
         XCTAssertTrue(app.staticTexts["Games appear here after you log a session."].exists)
         captureEvidence("GH28-Empty-Games", screenshot: app.screenshot())
         gameList.buttons.firstMatch.tap()
-        XCTAssertTrue(app.navigationBars[me.name].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars[me.name].appears(within: 8))
 
         let companions = app.buttons["Played with"]
         XCTAssertTrue(app.tabBars.buttons["Me"].isSelected)
         XCTAssertTrue(app.staticTexts["Your stats"].exists)
-        XCTAssertTrue(companions.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(companions.becomesHittable(within: 8))
         XCTAssertEqual(companions.label, "Played with")
         XCTAssertEqual(companions.value as? String, "0")
         companions.tap()
-        XCTAssertTrue(app.navigationBars["Players"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Players"].appears(within: 8))
         XCTAssertTrue(app.tabBars.buttons["Players"].isSelected)
         XCTAssertTrue(app.staticTexts["Your gaming circle"].exists)
         openMe(in: app)
@@ -135,7 +135,7 @@ final class ProfileUITests: XCTestCase {
         reveal(link, in: app)
         XCTAssertEqual(link.value as? String, "0 logged sessions")
         link.tap()
-        XCTAssertTrue(app.navigationBars["All Sessions"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["All Sessions"].appears(within: 8))
         XCTAssertTrue(app.staticTexts["No sessions yet"].exists)
     }
 
@@ -146,7 +146,7 @@ final class ProfileUITests: XCTestCase {
         app.launch()
 
         let title = app.staticTexts["Share analytics?"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.appears(within: 10))
         XCTAssertTrue(app.staticTexts["App usage"].exists)
         let adoptionDisclosure = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
                                              "iCloud Sync is on", "ever changed your display name")
@@ -176,7 +176,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertGreaterThan(shareFrame.height, skipFrame.height)
         try app.performAccessibilityAudit()
         share.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(title.disappears(within: 8))
 
         app.launch()
         openMe(in: app)
@@ -206,7 +206,7 @@ final class ProfileUITests: XCTestCase {
         app.launch()
 
         let title = app.staticTexts["Share analytics?"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.appears(within: 10))
         XCTAssertFalse(app.buttons["Sheet Grabber"].exists)
         let skip = app.buttons["Skip for now"]
         let logGame = app.buttons["Log game"]
@@ -218,19 +218,19 @@ final class ProfileUITests: XCTestCase {
         XCTAssertFalse(logGame.isHittable)
 
         skip.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(logGame.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(title.disappears(within: 8))
+        XCTAssertTrue(logGame.becomesHittable(within: 8))
         XCTAssertTrue(app.staticTexts["Recent sessions"].isHittable)
         logGame.tap()
         let editor = app.navigationBars["Log a game"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 8))
+        XCTAssertTrue(editor.appears(within: 8))
         editor.buttons["Cancel"].tap()
         app.buttons["Discard changes"].tap()
-        XCTAssertTrue(logGame.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(logGame.becomesHittable(within: 8))
         XCTAssertFalse(title.exists)
 
         app.launch()
-        XCTAssertTrue(logGame.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(logGame.becomesHittable(within: 10))
         XCTAssertFalse(title.exists)
         openMe(in: app)
         openSettings(in: app)
@@ -245,7 +245,7 @@ final class ProfileUITests: XCTestCase {
         app.launch()
 
         let title = app.staticTexts["Share analytics?"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.appears(within: 10))
         let skip = app.buttons["Skip for now"]
         XCTAssertTrue(skip.isHittable)
         let skipY = skip.frame.midY
@@ -254,7 +254,7 @@ final class ProfileUITests: XCTestCase {
         XCTAssertTrue(skip.isHittable)
         XCTAssertEqual(skip.frame.midY, skipY, accuracy: 1)
         skip.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(title.disappears(within: 8))
         openMe(in: app)
         openSettings(in: app)
         let toggle = app.switches["share-usage-analytics"]
@@ -302,16 +302,16 @@ final class ProfileUITests: XCTestCase {
 
     private func openMe(in app: XCUIApplication) {
         let tab = app.tabBars.buttons["Me"]
-        XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(tab.becomesHittable(within: 10))
         tab.tap()
-        XCTAssertTrue(app.navigationBars[me.name].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars[me.name].appears(within: 8))
     }
 
     private func openSettings(in app: XCUIApplication) {
         let gear = app.navigationBars[me.name].buttons["profile-settings"]
-        XCTAssertTrue(gear.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(gear.becomesHittable(within: 5))
         gear.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["Settings"].appears(within: 8))
     }
 
     private func toggleAnalytics(_ toggle: XCUIElement) {
@@ -325,7 +325,7 @@ final class ProfileUITests: XCTestCase {
 
     private func assertWeeklyActivity(in app: XCUIApplication, summary: String, file: StaticString = #filePath, line: UInt = #line) {
         let activity = profileElement("profile-weekly-activity", in: app)
-        XCTAssertTrue(activity.waitForExistence(timeout: 8), file: file, line: line)
+        XCTAssertTrue(activity.appears(within: 8), file: file, line: line)
         XCTAssertEqual(activity.label, "Weekly activity", file: file, line: line)
         XCTAssertEqual(activity.value as? String, summary, file: file, line: line)
     }

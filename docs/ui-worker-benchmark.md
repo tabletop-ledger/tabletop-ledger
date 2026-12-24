@@ -1,0 +1,86 @@
+# Single-Mac UI test workers
+
+The merge queue continues to run every enabled XCTest and the combined 70%
+application coverage gate in one NoMac job. The default is one worker.
+There is no test selection, cross-machine sharding, or reduced coverage gate.
+
+`IOS_TEST_WORKERS=2 bash scripts/ci/ios-tests.sh --disposable-host`
+opts into a maximum of two native XCTest workers on that same Mac. The
+`GameJournal-CIParallel` scheme enables parallel execution only for the UI
+target; the app-hosted target stays serial. The original `GameJournal` scheme
+is unaffected. Xcode distributes test classes across Simulator clones.
+Do not add global `-parallel-testing-enabled YES`, which overrides individual
+targets' scheme settings. The [Xcode 10 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-10-release-notes/)
+describe this override and worker-count flags. A regression test checks that
+the dedicated scheme differs only in the UI target's parallelizable setting.
+
+## Paired measurement
+
+Only run this experiment on a disposable Mac with stock Simulator services and
+a fresh checkout of the intended candidate. It runs the **complete** suite
+once with a single worker, and only if headroom is confirmed repeats it once
+with two workers, on that same Mac. It uses the same prebuilt products, source
+commit, Xcode, native architecture, iPhone 16 Pro runtime and enumerated enabled
+test inventory, fresh device(s) and distinct result bundles. No test retries.
+The existing coverage gate runs for each arm against the same Foundation LCOVs.
+
+```sh
+set -euo pipefail
+work="$(mktemp -d)"
+python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
+bash scripts/ci/foundation-tests.sh --coverage
+IOS_TEST_REPORT_DIR="$work/build" bash scripts/ci/ios-tests.sh --benchmark-build
+run_arm() {
+  python3 -B scripts/ci/ios_worker_benchmark.py run "$work/$1" --workers "$2"
+  python3 -B scripts/ci/coverage_gate.py "$work/$1/coverage.json" \
+    --native-lcov build/ci/foundation/model-tests.lcov \
+    --native-lcov build/ci/foundation/store-tests.lcov \
+    --xcresult "$work/$1/TestResults.xcresult" --summary "$work/$1/coverage.md"
+}
+run_arm serial 1
+status=0
+python3 -B scripts/ci/ios_worker_benchmark.py compare \
+  --inventory "$work/build/test-inventory.json" --serial "$work/serial" \
+  --output "$work/comparison.json" || status=$?
+if [[ "$status" == 0 ]]; then
+  run_arm parallel 2
+  python3 -B scripts/ci/ios_worker_benchmark.py compare \
+    --inventory "$work/build/test-inventory.json" --serial "$work/serial" \
+    --parallel "$work/parallel" --output "$work/comparison.json"
+elif [[ "$status" != 3 ]]; then
+  exit "$status"
+fi
+```
+
+An exit 3 from the first comparison means the second arm is intentionally not
+started. Failed tests, missing test inventory, other errors, or a failed
+coverage gate are not grounds for a second run.
+
+## Interpretation
+
+The memory sample includes physical capacity and logical CPU count, an idle
+baseline after the build, `memory_pressure -Q`, `vm_stat` wired/compressor,
+swap counters and approximate RSS of Simulator, app, UI runner and XCTest
+process categories every ten seconds. Memory-pressure free percentage isn't
+an exact byte estimate; nonfree/non-speculative pages include cache, and
+summed process RSS double-counts shared pages. Report these separately rather
+than calling either exact per-worker RAM. Booted clone counts and simultaneous
+UI runner counts verify actual overlap, not merely the CLI flag.
+
+The trial requires valid baseline and final samples, at least 95% sampling success,
+no gap exceeding 30 seconds, at least 25% minimum
+memory-pressure free signal and headroom for another worker, one observed UI
+runner, one booted device, and no new swapouts or material growth in swap.
+These are conservative experiment thresholds, not Apple requirements or
+universal capacity limits. For two workers, no new swapouts or material swap
+increase, minimum 15% free signal, repeated case/outcome agreement, a passing
+coverage gate with no material coverage drop, two simultaneously observed UI
+runners and at least 15% reduction in the measured test phase are required
+before recommending this candidate for the merge queue. One paired experiment
+is evidence for the candidate, not proof of universal speedup or reliability.
+
+The comparison measures `test-without-building` time, not CI queue delay or
+full billed job duration; shared compilation, checkout, Foundation tests and
+artifact overhead are separately measured. Compare per-test timings and full
+job elapsed in subsequent successful merge-queue checks, and revert to one
+worker if genuine regressions emerge.

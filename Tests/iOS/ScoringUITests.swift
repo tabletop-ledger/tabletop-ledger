@@ -80,7 +80,7 @@ final class ScoringUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Edit session"].exists)
         XCTAssertTrue(base.becomesHittable(within: 5), "Save reveals the invalid field")
         enter("32\n", into: base, in: app, replacing: "-")
-        XCTAssertTrue(error.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(error.disappears(within: 5))
         XCTAssertEqual(app.buttons["Nora Flint"].value as? String, "Expanded, total 32")
         XCTAssertEqual(app.buttons["Ellis Reed"].value as? String, "Collapsed, total No score")
         XCTAssertEqual(app.buttons["Winner for Nora Flint"].value as? String, "Selected")
@@ -109,7 +109,7 @@ final class ScoringUITests: XCTestCase {
         let confirm = alert.buttons["Remove player"]
         XCTAssertTrue(confirm.becomesHittable(within: 5))
         confirm.tap()
-        XCTAssertTrue(app.buttons["Nora Flint"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Nora Flint"].disappears(within: 5))
         XCTAssertFalse(base.exists)
         XCTAssertEqual(app.buttons["Ellis Reed"].value as? String, "Collapsed, total No score")
     }
@@ -153,9 +153,9 @@ final class ScoringUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         let accept = app.alerts["Session invitation"].buttons["Accept invitation"]
-        XCTAssertTrue(accept.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(accept.becomesHittable(within: 15))
         accept.tap()
-        XCTAssertTrue(app.staticTexts["shared-game"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["shared-game"].appears(within: 10))
         let label = NSPredicate(format: "label == %@", "Ren, Bonus, No score entered")
         XCTAssertTrue(app.descendants(matching: .any).matching(label).firstMatch.exists)
     }
@@ -283,26 +283,29 @@ final class ScoringUITests: XCTestCase {
     }
 }
 
-// An already visible control should not have to wait for XCTest's first
-// poll. Keep the full XCTest wait for transitions that are still in progress.
-// Use the immediate check only when the test expects the control's new state
-// and an already-true value cannot be leftover state from the previous screen.
+// These waits start with a single accessibility query and back off if the
+// desired state has not arrived. Keep transition-specific queries scoped to
+// the new screen (or the particular control that should disappear).
 @MainActor
 extension XCUIElement {
     func appears(within timeout: TimeInterval) -> Bool {
-        exists || waitForExistence(timeout: timeout)
+        UITestWaitPolicy.until(timeout: timeout) { exists }
+    }
+
+    func disappears(within timeout: TimeInterval) -> Bool {
+        UITestWaitPolicy.until(timeout: timeout) { !exists }
     }
 
     func becomesHittable(within timeout: TimeInterval) -> Bool {
-        (exists && isHittable) || wait(for: \.isHittable, toEqual: true, timeout: timeout)
+        UITestWaitPolicy.until(timeout: timeout) { isHittable }
     }
 
     func becomesSelected(within timeout: TimeInterval) -> Bool {
-        (exists && isSelected) || wait(for: \.isSelected, toEqual: true, timeout: timeout)
+        UITestWaitPolicy.until(timeout: timeout) { exists && isSelected }
     }
 
     func hasLabel(_ expected: String, within timeout: TimeInterval) -> Bool {
-        (exists && label == expected) || wait(for: \.label, toEqual: expected, timeout: timeout)
+        UITestWaitPolicy.until(timeout: timeout) { exists && label == expected }
     }
 }
 

@@ -1091,6 +1091,124 @@ final class ApplicationTests: XCTestCase {
         XCTAssertEqual(events, [.inviteAcceptance(.inbox, nil), .inviteAcceptance(.inbox, .unavailable)])
     }
 
+    // Polling policy checks do not consume Simulator time with real sleeps.
+    func testUIWaitReturnsImmediatelyAndBoundsBackoff() {
+        var clock: TimeInterval = 100
+        var delays: [TimeInterval] = []
+        var checks = 0
+        func wait(timeout: TimeInterval, condition: () -> Bool) -> Bool {
+            UITestWaitPolicy.until(timeout: timeout, now: { clock }, sleep: { delay in
+                delays.append(delay)
+                clock += delay
+            }, condition: {
+                checks += 1
+                return condition()
+            })
+        }
+        XCTAssertTrue(wait(timeout: 8) { true })
+        XCTAssertEqual(checks, 1)
+        XCTAssertTrue(delays.isEmpty)
+
+        checks = 0
+        XCTAssertTrue(wait(timeout: 8) { checks == 4 })
+        XCTAssertEqual(delays.count, 3)
+        guard delays.count == 3 else { return }
+        XCTAssertEqual(delays[0], 0.2, accuracy: 0.00001)
+        XCTAssertEqual(delays[1], 0.3, accuracy: 0.00001)
+        XCTAssertEqual(delays[2], 0.45, accuracy: 0.00001)
+
+        delays.removeAll()
+        let start = clock
+        XCTAssertFalse(wait(timeout: 10) { false })
+        XCTAssertEqual(clock - start, 10, accuracy: 0.00001)
+        XCTAssertTrue(delays.contains(2.0))
+        XCTAssertTrue(delays.allSatisfy { $0 > 0 && $0 <= 2.0 })
+
+        delays.removeAll()
+        XCTAssertFalse(wait(timeout: 0) { false })
+        XCTAssertTrue(delays.isEmpty)
+    }
+
+    private func mixedInboxJournal() throws -> JournalStore {
+        let url = try scratch().appending(path: "journal.json")
+        let roster = [Player(name: "Holly", isMe: true), Player(name: "Sam"),
+                      Player(name: "Finch"), Player(name: "Ash")]
+        let reference = Date()
+        let sessions = ["Lantern Grove", "Pine Valley", "Autumn Lake"].enumerated().map { index, title in
+            let entries = zip(roster, ["56", "72", "63", "39"]).map {
+                Entry(playerID: $0.id, score: $1, isWinner: $1 == "72")
+            }
+            return GameSession(game: title, date: reference.addingTimeInterval(-Double(index) * 86_400),
+                               entries: entries)
+        }
+        try JSONEncoder().encode(JournalData(players: roster, sessions: sessions)).write(to: url)
+        return JournalStore(url: url)
+    }
+
+    func testMixedInboxDismissalPersistsWithoutChangingRecapsOrUnreadItems() async throws {
+        let journal = try mixedInboxJournal()
+        let path = try scratch().appending(path: "inbox")
+        let sharing = UITestJournal.longInbox(journal: journal, url: path, caughtUp: false)
+        await sharing.refresh()
+        XCTAssertEqual(sharing.inboxActionCount, 4)
+        XCTAssertEqual(sharing.inbox.pending.count, 12)
+        XCTAssertEqual(sharing.inbox.unreadCount, 2)
+        XCTAssertEqual(sharing.playerRequests.count, 1)
+        XCTAssertEqual(sharing.received.count, 7)
+        XCTAssertEqual(sharing.inboxSuggestions.count, 1)
+        let candidate = try XCTUnwrap(sharing.inboxSuggestions.first)
+        sharing.presentedSuggestion(candidate)
+        try await sharing.updateConnection(candidate, action: .dismissSuggestion)
+        XCTAssertTrue(sharing.inboxSuggestions.isEmpty)
+        XCTAssertTrue(sharing.sentConnections.isEmpty)
+
+        // Reconstruct the service on the same storage path just as a fresh app
+        // launch does; unchanged pending invites and prior recaps stay visible.
+        let reopened = UITestJournal.longInbox(journal: journal, url: path, caughtUp: false)
+        await reopened.refresh()
+        XCTAssertTrue(reopened.inboxSuggestions.isEmpty)
+        XCTAssertTrue(reopened.sentConnections.isEmpty)
+        XCTAssertEqual(reopened.playersToAsk.count, 1)
+        XCTAssertEqual(reopened.inboxActionCount, 4)
+        XCTAssertEqual(reopened.inbox.pending.count, 12)
+        XCTAssertEqual(reopened.received.count, 7)
+        XCTAssertEqual(Array(reopened.received.prefix(3)).map(\.recap.game), ["Willow Ferry", "Clover Cove", "Amber Trail"])
+        XCTAssertTrue(reopened.confirmedPlays(calendar: .current).isEmpty)
+        XCTAssertEqual(journal.data.sessions.count, 3)
+    }
+
+    func testMixedInboxConnectionActionsKeepOtherItems() async throws {
+        let journal = try mixedInboxJournal()
+        let sharing = UITestJournal.longInbox(journal: journal, url: try scratch().appending(path: "inbox"),
+                                              caughtUp: false)
+        await sharing.refresh()
+        let pending = sharing.inbox.pending
+        let recaps = sharing.receivedIDs
+        let count = sharing.inboxActionCount
+        XCTAssertEqual(count, 4)
+        XCTAssertEqual(recaps.count, 7)
+        let incoming = try XCTUnwrap(sharing.incomingConnections.first)
+        try await sharing.answerConnection(incoming, connect: false)
+        XCTAssertTrue(sharing.incomingConnections.isEmpty)
+        XCTAssertEqual(sharing.inboxActionCount, 3)
+        XCTAssertEqual(sharing.inbox.pending, pending)
+        XCTAssertEqual(sharing.receivedIDs, recaps)
+
+        let candidate = try XCTUnwrap(sharing.inboxSuggestions.first)
+        XCTAssertEqual(sharing.inboxSuggestions.count, 1)
+        sharing.presentedSuggestion(candidate)
+        try await sharing.updateConnection(candidate, action: .askFromInbox)
+        let sent = try XCTUnwrap(sharing.sentConnections.first)
+        XCTAssertTrue(sharing.inboxSuggestions.isEmpty)
+        try await sharing.updateConnection(sent)
+        XCTAssertTrue(sharing.inboxSuggestions.isEmpty)
+        XCTAssertTrue(sharing.sentConnections.isEmpty)
+        XCTAssertEqual(sharing.inboxActionCount, 3)
+        XCTAssertEqual(sharing.inbox.pending, pending)
+        XCTAssertEqual(sharing.receivedIDs, recaps)
+        XCTAssertTrue(sharing.confirmedPlays(calendar: .current).isEmpty)
+    }
+
     func testInboxPartialRefreshAndAcceptanceOnAnotherDevice() async throws {
         let (journal, _, _) = try fixture()
         let transport = UITestJournal.SyntheticInbox()

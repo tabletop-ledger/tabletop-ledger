@@ -48,7 +48,7 @@ final class SessionFiltersUITests: XCTestCase {
         let search = app.searchFields.firstMatch
         search.tap()
         search.typeText("orch")
-        XCTAssertTrue(app.buttons["Blue Trestle"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Blue Trestle"].disappears(within: 5))
         app.buttons["Cobalt Orchard"].tap()
 
         let editOutcome = app.buttons["edit-filter-outcome"]
@@ -103,7 +103,7 @@ final class SessionFiltersUITests: XCTestCase {
         editDate.tap()
         XCTAssertTrue(dateRange.isSelected)
         dateReset.tap()
-        XCTAssertTrue(from.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(from.disappears(within: 5))
         XCTAssertFalse(through.exists)
         XCTAssertFalse(dateRange.isSelected)
         app.navigationBars["Play date"].buttons.firstMatch.tap()

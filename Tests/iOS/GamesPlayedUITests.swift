@@ -11,13 +11,13 @@ final class GamesPlayedUITests: XCTestCase {
         let profileLink = app.buttons["profile.games-played"]
         XCTAssertFalse(profileLink.exists)
         app.tabBars.buttons["Me"].tap()
-        XCTAssertTrue(profileLink.waitForExistence(timeout: 5))
+        XCTAssertTrue(profileLink.appears(within: 5))
         XCTAssertEqual(profileLink.value as? String, "7")
         captureEvidence("GH28-Profile", screenshot: app.screenshot())
         profileLink.tap()
 
         let games = app.navigationBars["Games Played"]
-        XCTAssertTrue(games.waitForExistence(timeout: 5))
+        XCTAssertTrue(games.appears(within: 5))
         XCTAssertTrue(app.staticTexts["4 titles"].exists)
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "game."))
         let gameRows = try rows.allElementsBoundByIndex.map { try $0.snapshot() }
@@ -33,7 +33,7 @@ final class GamesPlayedUITests: XCTestCase {
         glacier.tap()
 
         let history = app.navigationBars["Glacier Loom"]
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.appears(within: 5))
         XCTAssertTrue(app.staticTexts["5 sessions, 67% win rate"].exists)
         let sessions = app.buttons.matching(identifier: "game-session").allElementsBoundByIndex
         let sessionRows = try sessions.map { try $0.snapshot() }
@@ -45,8 +45,8 @@ final class GamesPlayedUITests: XCTestCase {
         sessions[0].tap()
 
         let detail = app.navigationBars["Glacier Loom"]
-        XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        XCTAssertTrue(detail.buttons["session-actions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.appears(within: 5))
+        XCTAssertTrue(detail.buttons["session-actions"].appears(within: 5))
         XCTAssertTrue(app.staticTexts["Players & scores"].exists)
         XCTAssertTrue(app.staticTexts["47"].exists)
         XCTAssertTrue(app.staticTexts["Pax Hollow"].exists)
@@ -54,12 +54,12 @@ final class GamesPlayedUITests: XCTestCase {
         captureEvidence("GH28-Session-Detail", screenshot: app.screenshot())
 
         detail.buttons.firstMatch.tap()
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons.matching(identifier: "game-session").firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.appears(within: 5))
+        XCTAssertTrue(app.buttons.matching(identifier: "game-session").firstMatch.appears(within: 5))
         history.buttons.firstMatch.tap()
-        XCTAssertTrue(games.waitForExistence(timeout: 5))
+        XCTAssertTrue(games.appears(within: 5))
         games.buttons.firstMatch.tap()
-        XCTAssertTrue(profileLink.waitForExistence(timeout: 5))
+        XCTAssertTrue(profileLink.appears(within: 5))
     }
 
     func testAccessibilityTextSizeKeepsLongTitlesAndRowDetailsReadable() throws {
@@ -72,7 +72,7 @@ final class GamesPlayedUITests: XCTestCase {
         app.buttons["profile.games-played"].tap()
 
         let game = app.buttons["game.the winter survey of the floating harbors"]
-        XCTAssertTrue(game.waitForExistence(timeout: 5))
+        XCTAssertTrue(game.appears(within: 5))
         captureEvidence("GH28-Games-Played-Accessibility", screenshot: app.screenshot())
         XCTAssertGreaterThan(game.frame.height, 150)
         XCTAssertEqual(game.label, title)
@@ -80,14 +80,14 @@ final class GamesPlayedUITests: XCTestCase {
         game.tap()
 
         let row = app.buttons["game-session"]
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.appears(within: 5))
         captureEvidence("GH28-Game-History-Accessibility", screenshot: app.screenshot())
         XCTAssertGreaterThan(row.frame.height, 120)
         XCTAssertEqual(row.value as? String, "1 player, No winner recorded")
         row.tap()
 
         let detail = app.navigationBars[title]
-        XCTAssertTrue(detail.buttons["session-actions"].waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.buttons["session-actions"].appears(within: 5))
         XCTAssertEqual(detail.staticTexts[title].label, title)
         captureEvidence("GH83-Session-Detail-Long-Title", screenshot: app.screenshot())
     }
@@ -100,19 +100,19 @@ final class GamesPlayedUITests: XCTestCase {
         app.tabBars.buttons["Me"].tap()
         app.buttons["profile.games-played"].tap()
         let originalGame = app.buttons["game.thimble reef"]
-        XCTAssertTrue(originalGame.waitForExistence(timeout: 5))
+        XCTAssertTrue(originalGame.appears(within: 5))
         XCTAssertTrue(app.staticTexts["1 title"].exists)
         originalGame.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars[title].appears(within: 5))
         app.buttons["game-session"].tap()
 
         let editedTitle = "Thimble Reef Relay"
         app.openSessionActionsMenu()
         let edit = app.buttons["Edit"]
-        XCTAssertTrue(edit.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(edit.becomesHittable(within: 8))
         edit.tap()
         let name = app.textFields["Game name"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(name.appears(within: 5))
         name.tap()
         name.typeText(" Relay")
         XCTAssertEqual(name.value as? String, editedTitle)
@@ -121,17 +121,17 @@ final class GamesPlayedUITests: XCTestCase {
         save.tap()
 
         let detail = app.navigationBars[editedTitle]
-        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertTrue(detail.appears(within: 5))
         XCTAssertTrue(detail.staticTexts[editedTitle].exists)
         detail.buttons.firstMatch.tap()
         let history = app.navigationBars["Session History"]
-        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        XCTAssertTrue(history.appears(within: 5))
         XCTAssertTrue(app.staticTexts["No sessions for this game"].exists)
         XCTAssertTrue(app.staticTexts["Sessions with this title will appear here."].exists)
         captureEvidence("GH28-Empty-History", screenshot: app.screenshot())
 
         history.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["game.thimble reef relay"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["game.thimble reef relay"].appears(within: 5))
         XCTAssertFalse(originalGame.exists)
     }
 
@@ -140,7 +140,7 @@ final class GamesPlayedUITests: XCTestCase {
         app.launchEnvironment["TABLETOP_LEDGER_TEST_JOURNAL"] = String(decoding: try JSONEncoder().encode(journal), as: UTF8.self)
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + arguments
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Me"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.tabBars.buttons["Me"].appears(within: 10))
         return app
     }
 
