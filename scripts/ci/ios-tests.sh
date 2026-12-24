@@ -33,6 +33,13 @@ if [[ -e "$report_dir/TestResults.xcresult" ]]; then
   exit 1
 fi
 rm -f "$report_dir/coverage.json" "$report_dir/coverage.md"
+# XCTest marks a runaway case as failed, captures diagnostics and continues
+# where possible. Keep the existing CI failure/coverage gate intact.
+test_timeout_seconds=180
+printf '%s\n' "$test_timeout_seconds" > "$report_dir/test-timeout-seconds.txt"
+timeout_args=(-test-timeouts-enabled YES
+  -default-test-execution-time-allowance "$test_timeout_seconds"
+  -maximum-test-execution-time-allowance "$test_timeout_seconds")
 timings="$report_dir/ios-timings.tsv"
 : > "$timings" || true
 phase=simulator-setup
@@ -86,7 +93,7 @@ build_args=(
   -configuration Debug -destination "platform=iOS Simulator,id=$device"
   -clonedSourcePackagesDirPath build/ci/SourcePackages
   -disableAutomaticPackageResolution -parallel-testing-enabled NO
-  -enableCodeCoverage YES
+  -enableCodeCoverage YES "${timeout_args[@]}"
   ARCHS="$simulator_arch" ONLY_ACTIVE_ARCH=YES
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=-
 )

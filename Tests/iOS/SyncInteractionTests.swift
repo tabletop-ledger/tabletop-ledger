@@ -95,12 +95,12 @@ final class FirstSaveSyncTests: XCTestCase {
         app.buttons["Enable iCloud Sync"].tap()
         let problem = app.staticTexts["iCloud sign-in needed"]
         XCTAssertTrue(problem.appears(within: 8))
-        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 5),
+        XCTAssertTrue(app.buttons["Not now"].disappears(within: 5),
                       "The outgoing sync offer should disappear after the recovery message appears")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Me → Settings → iCloud Sync")).firstMatch.exists)
         capture("unavailable")
         app.buttons["Done"].tap()
-        XCTAssertTrue(problem.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(problem.disappears(within: 5))
         assertSavedDetail(in: app)
         assertSyncStatus("iCloud sign-in needed", in: app)
     }
@@ -178,7 +178,7 @@ final class FirstSaveSyncTests: XCTestCase {
     }
 
     private func assertSavedDetail(in app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["Not now"].waitForNonExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Not now"].disappears(within: 8))
         XCTAssertTrue(app.navigationBars[game].appears(within: 8))
         let scores = app.scrollViews["session-detail-scroll"].staticTexts["Players & scores"]
         XCTAssertTrue(scores.becomesHittable(within: 5))
