@@ -1,0 +1,88 @@
+name: One-off Ledger two-worker-only benchmark
+
+on:
+  push:
+    branches: [allie/ledger-two-worker-benchmark-20261224]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: one-off-ledger-two-worker-benchmark
+  cancel-in-progress: false
+
+jobs:
+  parallel:
+    name: One Mac, two UI workers only
+    if: github.repository_id == '1457903488' && github.ref == 'refs/heads/allie/ledger-two-worker-benchmark-20261224'
+    runs-on: nomac
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify candidate, machine capacity and stock Simulator services
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "${RUNNER_TEMP}/ledger-two-workers.XXXXXX")"
+          printf 'BENCHMARK_DIR=%s\n' "$work" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$work/commit.txt"
+          xcodebuild -version > "$work/xcode-version.txt"
+          sw_vers > "$work/macos-version.txt"
+          mkdir -p "$HOME/.nomac"
+          touch "$HOME/.nomac/simulator-stock"
+          python3 -B scripts/ci/ios_worker_benchmark.py preflight-two-workers --output "$work/preflight-before-build.json"
+      - name: Verify CI regressions and Foundation coverage once
+        run: |
+          python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
+          bash scripts/ci/foundation-tests.sh --coverage
+      - name: Build exact candidate and enumerate all enabled tests once
+        env:
+          IOS_TEST_WORKERS: '1'
+          IOS_TEST_REPORT_DIR: ${{ env.BENCHMARK_DIR }}/build
+        run: bash scripts/ci/ios-tests.sh --benchmark-build
+      - name: Recheck machine headroom before two workers
+        run: python3 -B scripts/ci/ios_worker_benchmark.py preflight-two-workers --output "$BENCHMARK_DIR/preflight-before-run.json"
+      - name: Measure two workers and enforce full coverage
+        timeout-minutes: 55
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/ci/ios_worker_benchmark.py run "$BENCHMARK_DIR/parallel" --workers 2
+          python3 -B scripts/ci/coverage_gate.py "$BENCHMARK_DIR/parallel/coverage.json" \
+            --native-lcov build/ci/foundation/model-tests.lcov \
+            --native-lcov build/ci/foundation/store-tests.lcov \
+            --xcresult "$BENCHMARK_DIR/parallel/TestResults.xcresult" \
+            --summary "$BENCHMARK_DIR/parallel/coverage.md"
+          python3 -B scripts/ci/ios_worker_benchmark.py verify-arm \
+            --inventory "$BENCHMARK_DIR/build/test-inventory.json" \
+            --report "$BENCHMARK_DIR/parallel" --workers 2 \
+            --output "$BENCHMARK_DIR/verification.json"
+      - name: Preserve compact benchmark evidence
+        if: ${{ !cancelled() && env.BENCHMARK_DIR != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ledger-two-worker-benchmark-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ env.BENCHMARK_DIR }}/*.txt
+            ${{ env.BENCHMARK_DIR }}/*.json
+            ${{ env.BENCHMARK_DIR }}/build/test-inventory.json
+            ${{ env.BENCHMARK_DIR }}/build/ios-timings.tsv
+            ${{ env.BENCHMARK_DIR }}/parallel/*.json
+            ${{ env.BENCHMARK_DIR }}/parallel/*.jsonl
+            ${{ env.BENCHMARK_DIR }}/parallel/*.txt
+            ${{ env.BENCHMARK_DIR }}/parallel/*.md
+            ${{ env.BENCHMARK_DIR }}/parallel/*.tsv
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve failed parallel XCTest diagnostics
+        if: ${{ failure() && !cancelled() && env.BENCHMARK_DIR != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ledger-two-worker-benchmark-attempt-${{ github.run_attempt }}-diagnostics
+          path: ${{ env.BENCHMARK_DIR }}/parallel/TestResults.xcresult/
+          if-no-files-found: warn
+          retention-days: 7
