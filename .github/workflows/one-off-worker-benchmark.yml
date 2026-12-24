@@ -1,0 +1,107 @@
+name: One-off Ledger simulator worker benchmark
+
+on:
+  push:
+    branches: [allie/ledger-test-speed-benchmark-20261224]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: one-off-ledger-worker-benchmark
+  cancel-in-progress: false
+
+jobs:
+  paired:
+    name: One Mac, one then optionally two workers
+    if: github.repository_id == '1457903488' && github.ref == 'refs/heads/allie/ledger-test-speed-benchmark-20261224'
+    runs-on: nomac
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify candidate and stock Simulator services
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          work="$(mktemp -d "${RUNNER_TEMP}/ledger-workers.XXXXXX")"
+          printf 'BENCHMARK_DIR=%s\n' "$work" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$work/commit.txt"
+          xcodebuild -version > "$work/xcode-version.txt"
+          sw_vers > "$work/macos-version.txt"
+          mkdir -p "$HOME/.nomac"
+          touch "$HOME/.nomac/simulator-stock"
+      - name: Verify CI regressions and Foundation coverage once
+        run: |
+          python3 -B -m unittest discover -s Tests -p 'test_*.py' -v
+          bash scripts/ci/foundation-tests.sh --coverage
+      - name: Build exact candidate and enumerate all enabled tests once
+        env:
+          IOS_TEST_WORKERS: '1'
+          IOS_TEST_REPORT_DIR: ${{ env.BENCHMARK_DIR }}/build
+        run: bash scripts/ci/ios-tests.sh --benchmark-build
+      - name: Measure one worker and enforce coverage
+        timeout-minutes: 65
+        run: |
+          set -euo pipefail
+          python3 -B scripts/ci/ios_worker_benchmark.py run "$BENCHMARK_DIR/serial" --workers 1
+          python3 -B scripts/ci/coverage_gate.py "$BENCHMARK_DIR/serial/coverage.json" \
+            --native-lcov build/ci/foundation/model-tests.lcov \
+            --native-lcov build/ci/foundation/store-tests.lcov \
+            --xcresult "$BENCHMARK_DIR/serial/TestResults.xcresult" \
+            --summary "$BENCHMARK_DIR/serial/coverage.md"
+      - name: Check measured single-worker memory headroom and full inventory
+        id: eligible
+        run: |
+          set -euo pipefail
+          status=0
+          python3 -B scripts/ci/ios_worker_benchmark.py compare \
+            --inventory "$BENCHMARK_DIR/build/test-inventory.json" \
+            --serial "$BENCHMARK_DIR/serial" \
+            --output "$BENCHMARK_DIR/comparison.json" || status=$?
+          case "$status" in
+            0) echo "run_parallel=true" >> "$GITHUB_OUTPUT" ;;
+            3) echo "run_parallel=false" >> "$GITHUB_OUTPUT" ;;
+            *) exit "$status" ;;
+          esac
+      - name: Measure two workers and enforce the same coverage gate
+        if: steps.eligible.outputs.run_parallel == 'true'
+        timeout-minutes: 50
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -B scripts/ci/ios_worker_benchmark.py run "$BENCHMARK_DIR/parallel" --workers 2
+          python3 -B scripts/ci/coverage_gate.py "$BENCHMARK_DIR/parallel/coverage.json" \
+            --native-lcov build/ci/foundation/model-tests.lcov \
+            --native-lcov build/ci/foundation/store-tests.lcov \
+            --xcresult "$BENCHMARK_DIR/parallel/TestResults.xcresult" \
+            --summary "$BENCHMARK_DIR/parallel/coverage.md"
+          python3 -B scripts/ci/ios_worker_benchmark.py compare \
+            --inventory "$BENCHMARK_DIR/build/test-inventory.json" \
+            --serial "$BENCHMARK_DIR/serial" --parallel "$BENCHMARK_DIR/parallel" \
+            --output "$BENCHMARK_DIR/comparison.json"
+      - name: Preserve compact benchmark evidence
+        if: ${{ !cancelled() && env.BENCHMARK_DIR != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ledger-worker-benchmark-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ env.BENCHMARK_DIR }}/*.txt
+            ${{ env.BENCHMARK_DIR }}/comparison.json
+            ${{ env.BENCHMARK_DIR }}/build/test-inventory.json
+            ${{ env.BENCHMARK_DIR }}/build/ios-timings.tsv
+            ${{ env.BENCHMARK_DIR }}/serial/*.json
+            ${{ env.BENCHMARK_DIR }}/serial/*.jsonl
+            ${{ env.BENCHMARK_DIR }}/serial/*.txt
+            ${{ env.BENCHMARK_DIR }}/serial/*.md
+            ${{ env.BENCHMARK_DIR }}/serial/*.tsv
+            ${{ env.BENCHMARK_DIR }}/parallel/*.json
+            ${{ env.BENCHMARK_DIR }}/parallel/*.jsonl
+            ${{ env.BENCHMARK_DIR }}/parallel/*.txt
+            ${{ env.BENCHMARK_DIR }}/parallel/*.md
+            ${{ env.BENCHMARK_DIR }}/parallel/*.tsv
+          if-no-files-found: warn
+          retention-days: 14
