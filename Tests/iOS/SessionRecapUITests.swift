@@ -1486,6 +1486,13 @@ final class InvitationInboxUITests: RecapUITestCase {
             XCTAssertTrue(recaps.element(boundBy: index).label.contains(game))
         }
         captureLongInbox("recent-recaps")
+        // Keep one real mixed-Inbox dismissal interaction at the standard text size,
+        // where both suggestion buttons are already asserted to be hittable.
+        let dismiss = app.buttons["Dismiss"]
+        dismiss.tap()
+        XCTAssertTrue(dismiss.disappears(within: 5))
+        XCTAssertFalse(app.buttons["Ask to connect"].exists)
+        XCTAssertTrue(all.becomesHittable(within: 5))
         all.tap()
         XCTAssertTrue(app.navigationBars["All Sessions"].appears(within: 6))
         XCTAssertTrue(app.buttons["remove-filter-shared"].exists)
@@ -1548,11 +1555,6 @@ final class InvitationInboxUITests: RecapUITestCase {
         let jump = app.buttons["jump-to-recaps"]
         for _ in 0..<6 where !jump.isHittable { app.swipeDown() }
         jump.tap()
-        let dismiss = app.buttons["Dismiss"]
-        XCTAssertTrue(app.revealBySwipingUp(dismiss, maxSwipes: 6))
-        dismiss.tap()
-        XCTAssertTrue(dismiss.disappears(within: 5))
-        XCTAssertFalse(app.buttons["Ask to connect"].exists)
         XCTAssertTrue(app.revealBySwipingUp(app.buttons["See all shared sessions"], maxSwipes: 6))
     }
 

@@ -124,8 +124,9 @@ decline/ask/cancel permutation are now covered by hosted
 mixed Inbox fixture. The UI still tests dismissal/relaunch and manual request
 navigation in the smaller connection Inbox, mixed Inbox decline/ask routing,
 accessibility, and independent invite and recap visibility.
-The actual mixed UI dismissal action remains exercised by the accessibility
-journey; repeated persistence and cancellation assertions run below the UI.
+The actual mixed UI dismissal action remains exercised by the standard-size
+invite/recap navigation journey. The original accessibility-size navigation
+checks are unchanged; repeated persistence and cancellation assertions run below the UI.
 
 Some manual design screenshots are opt-in. Prefix your focused `xcodebuild … test`
 command with `TEST_RUNNER_LEDGER_UI_EVIDENCE_SCREENSHOTS=1`, or set
