@@ -213,6 +213,14 @@ exit 2
         steps = full["steps"]
         commands = "\n".join(step.get("run", "") for step in steps)
         self.assertIn("ios-test-selection.sh", commands)
+        runner = next(step for step in steps if step.get("run") == "bash scripts/ci/ios-test-selection.sh")
+        self.assertEqual(runner["env"]["IOS_TEST_WORKERS"], "${{ vars.IOS_TEST_WORKERS || '1' }}")
+        self.assertEqual(runner["env"]["IOS_TEST_SELECTION_MODE"], "${{ vars.LEDGER_TEST_SELECTION_MODE || 'shadow' }}")
+        for key, job in jobs.items():
+            if key != "full-tests":
+                self.assertNotIn("IOS_TEST_WORKERS", job.get("env", {}))
+                for step in job.get("steps", []):
+                    self.assertNotIn("IOS_TEST_WORKERS", step.get("env", {}))
         self.assertIn("foundation-tests.sh --coverage", commands)
         self.assertIn("coverage_gate.py", commands)
         self.assertIn("--xcresult", commands)

@@ -1,8 +1,9 @@
 # Single-Mac UI test workers
 
-The merge queue continues to run every enabled XCTest and the combined 70%
-application coverage gate in one NoMac job. The default is one worker.
-There is no test selection, cross-machine sharding, or reduced coverage gate.
+With impact selection in shadow mode, the merge queue runs every enabled
+XCTest and the combined 70% application coverage gate in one NoMac job.
+The default is one worker. The parallel-worker experiment does not change
+selection policy, add cross-machine sharding, or reduce the coverage gate.
 
 `IOS_TEST_WORKERS=2 bash scripts/ci/ios-tests.sh --disposable-host`
 opts into a maximum of two native XCTest workers on that same Mac. The
@@ -13,6 +14,22 @@ Do not add global `-parallel-testing-enabled YES`, which overrides individual
 targets' scheme settings. The [Xcode 10 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-10-release-notes/)
 describe this override and worker-count flags. A regression test checks that
 the dedicated scheme differs only in the UI target's parallelizable setting.
+
+## Opt-in merge-queue pilot
+
+In repository Settings → Secrets and variables → Actions → Variables,
+set `IOS_TEST_WORKERS` to `2` to opt the full merge-queue job into the
+parallel-capable scheme. An unset or empty variable defaults to `1`; set
+it to `1` or remove it to roll back. Other values fail validation before
+creating a Simulator. The fast PR checks and unsigned Simulator build are
+unchanged. Keep `LEDGER_TEST_SELECTION_MODE` unset (shadow) during this
+pilot so the complete XCTest inventory and 70% combined coverage gate run.
+
+Inspect the actual test count, outcomes, coverage, worker and scheme files,
+XCTest clone logs, and test phase/job timing. A failing parallel run must
+block the merge queue; it is not a basis for claiming cost savings. If the
+pilot fails, restore `1` before retrying serially. The opt-in does not change
+the serial default or replace the controlled benchmark below.
 
 ## Paired measurement
 

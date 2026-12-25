@@ -142,6 +142,7 @@ jobs:
       - name: Run the iOS test suite using conservative impact selection
         env:
           IOS_TEST_SELECTION_MODE: ${{ vars.LEDGER_TEST_SELECTION_MODE || 'shadow' }}
+          IOS_TEST_WORKERS: ${{ vars.IOS_TEST_WORKERS || '1' }}
           IOS_TEST_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           IOS_TEST_HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: bash scripts/ci/ios-test-selection.sh
