@@ -20,7 +20,7 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 import production_catalog as catalog
-from testflight_inputs import APP, SCHEME, archive_arguments, command, fingerprint
+from testflight_inputs import APP, PROJECT, SCHEME, archive_arguments, command, fingerprint
 
 
 ASC = "https://api.appstoreconnect.apple.com"
@@ -41,7 +41,56 @@ FINISHED_VERSION_STATES = {
     "REMOVED_FROM_SALE", "DEVELOPER_REMOVED_FROM_SALE",
     "REMOVED_FROM_DISTRIBUTION", "DEVELOPER_REMOVED_FROM_DISTRIBUTION",
 }
+# Share the exact approval states used by the version-bump workflow.
+APPROVED_VERSION_STATES = {
+    "PENDING_DEVELOPER_RELEASE", "PENDING_APPLE_RELEASE",
+    "PROCESSING_FOR_APP_STORE", "PROCESSING_FOR_DISTRIBUTION",
+    "READY_FOR_SALE", "READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION",
+}
+OPEN_UPLOAD_STATES = EDITABLE_VERSION_STATES | {"WAITING_FOR_REVIEW", "IN_REVIEW"}
+CLOSED_UPLOAD_STATES = APPROVED_VERSION_STATES | FINISHED_VERSION_STATES
 MARKETING_VERSION = re.compile(r"[0-9]+(\.[0-9]+){0,2}")
+
+
+def version_key(version):
+    if not isinstance(version, str) or not MARKETING_VERSION.fullmatch(version):
+        raise ValueError("Invalid iOS marketing version.")
+    return tuple((list(map(int, version.split("."))) + [0, 0])[:3])
+
+
+def source_version():
+    # Hosted Linux cannot resolve Xcode settings. Require the current project's
+    # two identical literal settings; the Mac independently resolves the actual
+    # archive version and validates the exported IPA against its reservation.
+    contents = (Path(PROJECT) / "project.pbxproj").read_text()
+    assignments = re.findall(r'\bMARKETING_VERSION\s*=\s*([^;]+);', contents)
+    if (len(re.findall(r'\bMARKETING_VERSION\b', contents)) != 2
+            or len(assignments) != 2 or assignments[0] != assignments[1]):
+        raise ValueError("Cannot determine a unique literal production marketing version on main.")
+    literal = assignments[0].strip()
+    version = literal[1:-1] if literal.startswith('"') and literal.endswith('"') else literal
+    version_key(version)
+    return version
+
+
+def upload_blocker(store, version, *, release=False):
+    """Read only, paginate all iOS versions, and reject uncertain upload eligibility."""
+    target = version_key(version)
+    versions = {}
+    for row in store.list(f"apps/{store.app}/appStoreVersions", {"filter[platform]": "IOS"}):
+        attrs = row["attributes"]
+        if attrs["platform"] != "IOS":
+            continue
+        key = version_key(attrs["versionString"])
+        state = attrs.get("appVersionState") or attrs.get("appStoreState")
+        if key in versions or not isinstance(state, str) or state not in OPEN_UPLOAD_STATES | CLOSED_UPLOAD_STATES:
+            raise ValueError("App Store Connect returned ambiguous or unknown iOS version data; no upload authorized.")
+        versions[key] = state
+    if any(key >= target and state in CLOSED_UPLOAD_STATES for key, state in versions.items()):
+        return f"iOS {version} is at or below a closed App Store version. Wait for the marketing-version bump PR to merge."
+    if release and target in versions and versions[target] not in EDITABLE_VERSION_STATES:
+        return f"iOS {version} is no longer editable for a Monday candidate. Inspect the existing App Store version."
+    return None
 
 
 class RequestError(RuntimeError):
@@ -115,6 +164,8 @@ class AppStore:
             if not url.startswith(f"{ASC}/v1/"):
                 raise ValueError("Invalid App Store Connect pagination link.")
             response = json.loads(request(url, self.token()))
+            if not isinstance(response.get("data"), list) or not isinstance(response.get("links"), dict):
+                raise ValueError("Invalid App Store Connect list response.")
             yield from response["data"]
             url = response["links"].get("next")
 
@@ -146,6 +197,8 @@ class AppStore:
             state = attrs.get("appVersionState") or attrs.get("appStoreState") or "UNKNOWN"
             if attrs["versionString"] == version:
                 matches.append((row, state))
+            elif (state in CLOSED_UPLOAD_STATES and version_key(attrs["versionString"]) >= version_key(version)):
+                active.append(f"{attrs['versionString']} ({state})")
             elif state not in FINISHED_VERSION_STATES:
                 active.append(f"{attrs['versionString']} ({state})")
         if len(matches) == 1 and matches[0][1] in EDITABLE_VERSION_STATES:
@@ -712,12 +765,12 @@ def verify_archive(archive, intent):
     catalog.verify_catalog(app_path, app, intent)
 
 
-def require_delivery_runner(*, confirm=False):
+def require_delivery_runner(*, confirm=False, preflight=False):
     env = os.environ
     release = env.get("TESTFLIGHT_RELEASE_CANDIDATE") == "true"
     workflow = RELEASE_WORKFLOW if release else TESTFLIGHT_WORKFLOW
-    job = "confirm" if confirm else ("candidate" if release else "upload")
-    expected = "github-hosted" if confirm else "self-hosted"
+    job = "version-check" if preflight else "confirm" if confirm else ("candidate" if release else "upload")
+    expected = "github-hosted" if confirm or preflight else "self-hosted"
     if (env.get("GITHUB_REPOSITORY") != REPOSITORY or env.get("GITHUB_REPOSITORY_ID") != "1457903488"
             or env.get("GITHUB_REF") != "refs/heads/main"
             or env.get("GITHUB_EVENT_NAME") not in ("schedule", "workflow_dispatch")
@@ -729,13 +782,13 @@ def require_delivery_runner(*, confirm=False):
 
 def main():
     mode = sys.argv[1]
-    if mode not in ("plan", "publish"):
+    if mode not in ("plan", "publish", "version-check", "upload-check"):
         raise ValueError("Production delivery requires NoMac managed signing and upload.")
-    release = require_delivery_runner(confirm=mode == "publish")
+    release = require_delivery_runner(confirm=mode == "publish", preflight=mode == "version-check")
     runner_temp = Path(os.environ["RUNNER_TEMP"])
     path = runner_temp / INTENT
     group = os.environ.get("ASC_INTERNAL_GROUP_ID")
-    if not release and not group:
+    if mode in ("plan", "publish") and not release and not group:
         raise ValueError("Set ASC_INTERNAL_GROUP_ID in the production environment.")
     if mode == "plan" and not os.environ.get("APPLE_TEAM_ID"):
         raise ValueError("Set APPLE_TEAM_ID in the testflight-production environment.")
@@ -752,6 +805,29 @@ def main():
             # Remove the encoded client configuration before starting any child processes.
             selection, firebase_inputs = catalog.plan_catalog()
         store = AppStore(key, key_id, issuer)
+        if mode == "version-check":
+            version = source_version()
+            blocker = upload_blocker(store, version, release=release)
+            if blocker:
+                report(f"Skipped production delivery. {blocker}")
+                return
+            output(eligible="true", source=command("git", "rev-parse", "HEAD"))
+            report(f"iOS {version} is eligible to plan production delivery.")
+            return
+        if mode == "upload-check":
+            intent = json.loads(path.read_text())
+            (validate_candidate if release else validate_daily)(intent)
+            blocker = upload_blocker(store, intent["version"], release=release)
+            if blocker:
+                raise ValueError(f"Production upload stopped before signing/send. {blocker}")
+            # If Apple now lists this reservation, do not send the same number
+            # again. A subsequent plan will use the existing confirmation path.
+            if release and not store.editable_draft(intent["version"]):
+                raise ValueError("The reserved iOS draft no longer exists; no upload authorized.")
+            if matching_build(store, intent):
+                raise ValueError("Apple already lists the reserved build; rerun to confirm without another send.")
+            report(f"Checked upload eligibility for reserved iOS {intent['version']} ({intent['build']}).")
+            return
         if mode == "plan":
             intents = Intents(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REPOSITORY_ID"], os.environ["GH_TOKEN"])
             if release:

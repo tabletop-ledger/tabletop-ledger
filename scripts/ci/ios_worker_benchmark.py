@@ -20,9 +20,6 @@ from ios_test_shards import discover, execution_cases
 
 MIB = 1024**2
 ROOT = Path(__file__).resolve().parents[2]
-# Xcode 27.2 flat enumeration reports the explicitly test-free XCTestCase
-# superclass as a class-only entry. This is not a runnable test method.
-HELPER_CONTAINER = "GameJournalUITests/RecapUITestCase"
 MIN_PARALLEL_MEMORY_BYTES = 10 * 1024**3
 MIN_PARALLEL_CPUS = 6
 
@@ -243,22 +240,7 @@ def coverage(report):
 
 
 def benchmark_inventory(inventory):
-    # Preserve the existing strict method validator for every other entry.
-    # Do not filter arbitrary two-component identifiers: they could hide a
-    # real class or newly added cases. Require no methods on this known helper.
-    if inventory["errors"] or len(inventory["values"]) != 1:
-        raise ValueError("Expected a clean enumeration for one configuration on one device")
-    value = inventory["values"][0]
-    entries = value["enabledTests"]
-    ids = [test["identifier"] for test in entries]
-    if ids.count(HELPER_CONTAINER) > 1 or (
-            HELPER_CONTAINER in ids and any(
-                isinstance(name, str) and name.startswith(HELPER_CONTAINER + "/") for name in ids)):
-        raise ValueError("The known helper-only XCTest class has conflicting enumeration entries")
-    strict = {**inventory, "values": [{**value, "enabledTests": [
-        entry for entry in entries if entry["identifier"] != HELPER_CONTAINER
-    ]}]}
-    methods = discover(strict)
+    methods = discover(inventory)
     canonical = {name.removesuffix("()") for name in methods}
     if len(canonical) != len(methods):
         raise ValueError("Duplicate canonical XCTest method in the enabled inventory")

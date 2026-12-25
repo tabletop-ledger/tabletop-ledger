@@ -20,6 +20,9 @@ SHARDS = 3
 IDENTIFIER = re.compile(r"\w+/\w+/test\w+(?:\(\))?")
 TARGETS = {"GameJournalTests", "GameJournalUITests"}
 
+# Xcode 27.2 flat enumeration reports the explicitly test-free XCTestCase
+# superclass as a class-only entry. This is not a runnable test method.
+HELPER_CONTAINER = "GameJournalUITests/RecapUITestCase"
 
 def read_json(path):
     return json.loads(path.read_text())
@@ -40,7 +43,12 @@ def validate_ids(identifiers):
 def discover(inventory):
     if inventory["errors"] or len(inventory["values"]) != 1:
         raise ValueError("Expected a clean enumeration for one configuration on one device")
-    ids = validate_ids([test["identifier"] for test in inventory["values"][0]["enabledTests"]])
+    ids = [test["identifier"] for test in inventory["values"][0]["enabledTests"]]
+    if ids.count(HELPER_CONTAINER) > 1 or (
+            HELPER_CONTAINER in ids and any(
+                isinstance(name, str) and name.startswith(HELPER_CONTAINER + "/") for name in ids)):
+        raise ValueError("The known helper-only XCTest class has conflicting enumeration entries")
+    ids = validate_ids([name for name in ids if name != HELPER_CONTAINER])
     if {test.split("/")[0] for test in ids} != TARGETS:
         raise ValueError("Xcode did not discover both app-hosted and UI tests")
     return ids

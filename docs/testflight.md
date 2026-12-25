@@ -4,11 +4,28 @@
 
 The workflow compares a SHA-256 fingerprint with the latest Apple-processed production build. An identical fingerprint skips signing, archiving, and uploading. The job validates the configured internal group and grants it access to the existing build if needed. This lets a change to `ASC_INTERNAL_GROUP_ID` reuse the same build and checkpoint. The fingerprint covers tracked app source, assets, resources, the archive scheme and target build graph, dependency manifests and lockfiles, referenced build configuration, the Xcode and iOS SDK builds, and the signing team. Test-only targets and scheme actions, general documentation, and CI orchestration outside the app build are excluded. Declare new build script inputs with the Xcode build phase's input paths or file lists so changes to them enter the fingerprint.
 
+## Closed marketing versions
+
+Both daily production and Monday candidate delivery first check the literal
+marketing version on trusted main against Apple's iOS App Store versions using
+a GitHub-hosted Linux job. An approved or otherwise closed version (or one
+numerically below a closed release) skips the paid Mac entirely, with a summary
+asking you to merge the version-bump PR. First releases and versions higher than
+the closed train remain eligible. Ambiguous versions, unknown Apple states and
+lookup failures fail closed. The Mac checks out the verified commit from the
+hosted check and rechecks the actual reserved version before signing and again
+immediately before sending the verified IPA. A closed reservation or newly
+visible build stops the job without another upload; do not renumber or edit the
+reservation to bypass this check. Manual Monday review status and submission
+paths do not upload and are unaffected. No new credentials or source-version
+override are required. An Apple approval in the narrow interval after the final
+lookup and before the send can still be rejected by Apple.
+
 ## Configure once
 
-Restrict the GitHub environment `testflight-production` to `main`. Both daily jobs use this environment. In the existing [NoMac connection](https://nomac.app/docs/ci#sign-and-send-to-testflight), the owner must separately allowlist `.github/workflows/testflight.yml` for `tabletop-ledger/tabletop-ledger` on default branch `main` and bundle `app.luis.GameJournal`. Monday's authorization covers only its own workflow file. Leave Preview, reusable workflows and submission out of this authorization.
+Restrict the GitHub environment `testflight-production` to `main`. The hosted version check, upload and confirmation jobs use this environment. In the existing [NoMac connection](https://nomac.app/docs/ci#sign-and-send-to-testflight), the owner must separately allowlist `.github/workflows/testflight.yml` for `tabletop-ledger/tabletop-ledger` on default branch `main` and bundle `app.luis.GameJournal`. Monday's authorization covers only its own workflow file. Leave Preview, reusable workflows and submission out of this authorization.
 
-Only the direct `upload` job on `nomac` receives `id-token: write`. It uses the same pinned signing and TestFlight actions as Monday. This workflow no longer imports certificates or profiles. Keep existing credentials intact while confirming their other consumers. Scope the Apple API key to the read-only plan and the Linux confirmation step. Daily delivery needs to read the production app, builds, prerelease versions, internal groups and tester notes, and to assign builds and update notes. It never creates a draft, selects a build, submits or releases.
+Only the direct `upload` job on `nomac` receives `id-token: write`. It uses the same pinned signing and TestFlight actions as Monday. This workflow no longer imports certificates or profiles. Keep existing credentials intact while confirming their other consumers. Scope the Apple API key to the version checks, read-only plan and Linux confirmation step. Daily delivery needs to read the production app, builds, prerelease versions, internal groups and tester notes, and to assign builds and update notes. It never creates a draft, selects a build, submits or releases.
 
 Set up the production CloudKit container and its distribution profile before signing a build with iCloud Sync. [Private iCloud Sync checklist](icloud-sync.md#production-and-testflight-checklist)
 
@@ -72,7 +89,7 @@ Linux waits up to 25 minutes for the exact iOS build to be `VALID` and unexpired
 
 - In the existing [NoMac App Store Connect connection](https://nomac.app/docs/ci#sign-and-send-to-testflight), separately allowlist `.github/workflows/monday-release.yml` on the default branch `main` of `tabletop-ledger/tabletop-ledger` for `app.luis.GameJournal`. Verify the production team, iCloud capability and distribution profile. Leave preview bundles, reusable workflows and App Review submission disabled for this authorization. This allowlist is an account setting. The workflow cannot establish it.
 - Only the direct `candidate` job on `nomac` gets `id-token: write`. It uses the pinned NoMac [sign](https://github.com/nomac-dot-app/actions/blob/d69b8c3c21f6ca8be9719edc2165eccbeee0473e/sign/action.yml) and [TestFlight](https://github.com/nomac-dot-app/actions/blob/d69b8c3c21f6ca8be9719edc2165eccbeee0473e/testflight/action.yml) actions.
-- The planner and hosted confirmation step use the existing `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` from the `main`-restricted `testflight-production` environment. Keep them scoped to these API steps on Monday. NoMac signing and upload do not provide a general Apple API token. Verify that the team key can read the app, iOS versions, builds, prerelease versions and build relationships, [create an App Store version](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-appstoreversions) and [set the version's build](https://developer.apple.com/documentation/appstoreconnectapi/patch-v1-appstoreversions-_id_-relationships-build). Use the least role supporting those operations, typically App Manager. Team keys can cover other apps on the team. Do not grant Admin access for this task. An authenticated lookup alone does not establish write access.
+- The version checks, planner and hosted confirmation step use the existing `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_PRIVATE_KEY` from the `main`-restricted `testflight-production` environment. Keep them scoped to these API steps on Monday. NoMac signing and upload do not provide a general Apple API token. Verify that the team key can read the app, iOS versions, builds, prerelease versions and build relationships, [create an App Store version](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-appstoreversions) and [set the version's build](https://developer.apple.com/documentation/appstoreconnectapi/patch-v1-appstoreversions-_id_-relationships-build). Use the least role supporting those operations, typically App Manager. Team keys can cover other apps on the team. Do not grant Admin access for this task. An authenticated lookup alone does not establish write access.
 - For an HTTP 401 or 403, verify the protected environment and the key's access to the failing operation before retrying. Do not enable a submission action or remove keys used by ordinary TestFlight or the separate version check.
 
 ### Planning and recovery
@@ -83,7 +100,7 @@ After the exact Monday build is selected, the confirmation step fills in a blank
 
 A new Pacific week reserves its own production number, even for identical shipping inputs. Keep the `testflight-intent-<number>` and `testflight-uploaded-<number>` Actions artifacts for recovery. The reservation fixes the source commit, fingerprint, version and build number for the week. A change on `main` applies to the next unreserved candidate. The archive uses the reserved number regardless of NoMac's suggestion. The workflow verifies the archive, exported IPA and NoMac send result against the reservation.
 
-The workflow holds the daily production lock through both jobs. After NoMac acknowledges the send, the workflow saves the matching reservation as an upload receipt. The hosted `confirm` job waits for Apple for up to 25 minutes. If interrupted, rerun the original workflow. An existing receipt or visible reserved build skips signing and upload, even when Apple is still processing. Without either, the workflow retries the reserved source. If a send result fails verification, inspect NoMac and App Store Connect before retrying.
+The workflow holds the daily production lock through the version check, candidate and confirmation jobs. After NoMac acknowledges the send, the workflow saves the matching reservation as an upload receipt. The hosted `confirm` job waits for Apple for up to 25 minutes. If interrupted, rerun the original workflow. An existing receipt or visible reserved build skips signing and upload, even when Apple is still processing. Without either, the workflow retries the reserved source. If a send result fails verification, inspect NoMac and App Store Connect before retrying.
 
 ### Verify an authorized run
 

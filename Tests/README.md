@@ -8,14 +8,16 @@
   XCTest. Claude reviews the actual PR rather than the synthetic merge group.
   Fork PRs are not sent to the paid runner; a maintainer must use a reviewed
   in-repository branch to run these required checks.
-- **Merge queue:** NoMac runs the complete suite against
-  `merge_group.head_sha` (latest main plus queued changes). One NoMac job
-  runs Python and Foundation regressions, builds and executes the complete
-  enabled XCTest scheme on one disposable iPhone simulator, then combines
-  native Foundation and iOS physical source-line coverage to enforce the
-  existing **70%** gate. A missing, failed, or canceled full run cannot satisfy
-  the required checks. The queue does not rebuild a separate downloadable
-  preview. Keep **Require merge queue** active on the default branch.
+- **Merge queue:** NoMac tests the exact `merge_group.head_sha` (latest main
+  plus queued changes). One NoMac job runs Python and Foundation regressions,
+  evaluates the impact map, and by default executes the complete enabled
+  XCTest scheme on one disposable iPhone simulator (shadow mode). The unchanged
+  coverage gate combines native Foundation and iOS physical source-line
+  coverage to require **70% of all application sources**, including when
+  explicitly enabling selected testing. A missing, failed, or canceled
+  required run cannot satisfy the required checks. The queue does not rebuild a
+  separate downloadable preview. Keep **Require merge queue** active on the
+  default branch.
 - **Manual Simulator download:** Actions → PR tests → Run workflow on
   `main` also accepts a same-repository PR number and full head SHA. The
   download appears in run artifacts. Signed iPhone preview is unchanged.
@@ -67,6 +69,86 @@ A canceled job or failure before XCTest starts may have no result bundle.
 A local repeat run still refuses to reuse
 `build/ci/TestResults.xcresult`; move it aside or set `IOS_TEST_REPORT_DIR` to
 a new directory and point the coverage command there.
+
+### Conservative test impact selection (merge queue only)
+
+`Tests/IOSTestImpactMap.json` records which enabled UI tests exercise a small
+allowlist of feature-local production files. It is committed, code-reviewed,
+and versioned with the tests rather than kept in an external database. We keep
+all app-hosted XCTest and both Foundation regression suites on every queued
+commit, plus a fixed set of critical UI smoke tests and the feature groups
+affected by the actual diff.
+
+The selector compares the event's exact `merge_group.base_sha` and
+`merge_group.head_sha` (all queued changes, not just the last commit or PR).
+Checkout includes history and the selector verifies ancestry and HEAD. It uses
+the real enabled Xcode test inventory, resolving unique UI method names to
+current target/class/method identifiers. This handles moving a method into
+another XCTest class. Any added, removed, ambiguous, or renamed UI method not
+reflected in the map forces the full suite. Any new/renamed/deleted source,
+configuration, CI, shared model/store/startup, changed tests, unknown file,
+missing history/inventory, or broken selector also forces the unfiltered
+scheme. Only mapped modifications to the catalog, expansion picker, games
+played or all-sessions files are initially eligible; sharing, CloudKit,
+analytics and other cross-cutting behavior stays conservative.
+
+**Rollout:** Set the repository Actions variable
+`LEDGER_TEST_SELECTION_MODE` under Settings → Secrets and variables → Actions
+→ Variables to:
+
+- unset or `shadow` (default): predict affected tests but run the full scheme.
+  In the compact `ledger-ios-attempt-N` artifact, inspect `selection.json`
+  and `selection-observation.json`. Check that selected + omitted IDs equal all
+  executed IDs and that `omitted_failures` is empty. Look at candidate case
+  durations versus observed queue wall time. Ineligible commits report a
+  reason rather than an invented prediction.
+- `selected`: explicit opt-in after reviewing representative successful and
+  failed shadow runs. Eligible commits build once, enumerate, and pass each
+  selected identifier to Xcode as a separate `-only-testing:` argument. All
+  requested IDs must actually execute, no unexpected failure or skip may
+  pass, and the existing 70% gate must still cover the complete production
+  source denominator. Xcode's selected report must contain every Swift app
+  source and matching complete physical-line archive; a partial target/file
+  report, missing coverage, incomplete export, or <70% invokes the complete
+  suite again on the same NoMac machine with a fresh simulator. Genuine XCTest
+  failures are not masked by fallback. Candidate reports are preserved
+  separately; the final normal report always describes the tests actually
+  used for the gate. This can be slower than one full run for candidates
+  failing coverage, so track fallback frequency before enabling broadly.
+- `off`: disable impact checks and always execute the full scheme.
+
+A shadow run checks what the selector *would* have missed for that particular
+observed run; a passing full suite cannot demonstrate that a skipped test would
+never catch a future regression. This is deliberately not automatic per-test
+coverage mapping. Measure several representative real diffs before opting in.
+Run unfiltered for broad changes and periodically audit selected campaigns;
+keep the full release smoke/coverage expectations unchanged.
+
+**Maintain the map:** When a feature dependency changes, add the appropriate
+UI method to the affected group(s) in the same PR as the behavior or test
+change, and review all mapped source paths. If an enabled UI method is added,
+renamed, or removed, update its name in the group lists. Removing a method
+from `always` requires explicit review of its equivalent critical coverage.
+To extend the source allowlist, trace the callers, cross-feature dependencies
+and UI test flows and prove it in shadow mode first. Never map wildcard paths
+or treat an unknown file as safe. You do not need to edit the mapping on every
+merge; only when the covered feature dependencies or enabled UI method
+inventory changes. Moving unchanged methods between classes does not require
+renaming them in the map.
+
+For a read-only local diff prediction with Xcode enumeration from the already
+built scheme:
+
+```sh
+python3 -B scripts/ci/ios_test_selector.py plan \
+  --base "$BASE_SHA" --head "$HEAD_SHA" --mode shadow \
+  --inventory /path/to/test-inventory.json --output /tmp/selection.json
+```
+
+Without enumeration the output says `candidate` only when every changed path
+is mapped; that is not yet a validated test selection. The test runner obtains
+the exact inventory itself. Summed test work seconds are not equivalent to
+wall time or runner charges (especially with parallel simulator workers).
 
 ### Historical merge-queue sharding (not used by CI)
 

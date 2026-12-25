@@ -49,6 +49,21 @@ def load_workflow(filename):
 
 
 class TestFlightWorkflowTests(unittest.TestCase):
+    def test_read_only_version_gate_precedes_paid_runner_and_send(self):
+        for filename, name in (("testflight.yml", "upload"), ("monday-release.yml", "candidate")):
+            jobs = load_workflow(filename)["jobs"]
+            gate, delivery = jobs["version-check"], jobs[name]
+            self.assertEqual(gate["runs-on"], "ubuntu-latest")
+            self.assertEqual(gate["environment"], "testflight-production")
+            self.assertEqual(delivery["needs"], "version-check")
+            self.assertIn("needs.version-check.outputs.eligible == 'true'", delivery["if"])
+            self.assertEqual(delivery["steps"][0]["with"]["ref"], "${{ needs.version-check.outputs.source }}")
+            steps = delivery["steps"]
+            for name in ("signing", "send"):
+                index = next(i for i, step in enumerate(steps) if step.get("id") == name)
+                self.assertEqual(steps[index - 1]["run"], "python3 -B scripts/ci/testflight.py upload-check")
+                self.assertEqual(steps[index - 1]["if"], "steps.plan.outputs.upload == 'true'")
+
     def test_distribution_exclusions_apply_to_production_and_downloads(self):
         self.assertIn(app_signing.DISTRIBUTION_EXCLUSIONS, testflight.archive_arguments("Release"))
         steps = load_workflow("pr-tests.yml")["jobs"]["simulator-build"]["steps"]
@@ -96,7 +111,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
         daily = load_workflow("testflight.yml")
         self.assertEqual(workflow["concurrency"], daily["concurrency"])
         self.assertEqual(workflow["concurrency"], {"group": "testflight-app-luis-gamejournal", "cancel-in-progress": False})
-        self.assertEqual(set(workflow["jobs"]), {"candidate", "confirm", "preflight", "submit"})
+        self.assertEqual(set(workflow["jobs"]), {"version-check", "candidate", "confirm", "preflight", "submit"})
         candidate, confirm = (workflow["jobs"][job] for job in ("candidate", "confirm"))
         self.assertNotIn("uses", candidate)
         self.assertEqual(candidate["runs-on"], "nomac")
@@ -118,15 +133,17 @@ class TestFlightWorkflowTests(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
         self.assertEqual(workflow["on"]["schedule"], [{"cron": "23 17 * * *"}])
         self.assertEqual(workflow["permissions"], {"contents": "read"})
-        self.assertEqual(set(workflow["jobs"]), {"upload", "confirm"})
+        self.assertEqual(set(workflow["jobs"]), {"version-check", "upload", "confirm"})
         self.assertNotIn("release_candidate", json.dumps(workflow).lower())
         self.assertNotIn("RELEASE_DRAFT", json.dumps(workflow))
         upload, confirm = workflow["jobs"]["upload"], workflow["jobs"]["confirm"]
         self.assertNotIn("uses", upload)
         self.assertEqual(upload["runs-on"], "nomac")
         monday = load_workflow("monday-release.yml")
-        self.assertEqual(upload["if"] + " && !inputs.review_build && !inputs.request_submission",
-                         monday["jobs"]["candidate"]["if"])
+        daily_guard = workflow["jobs"]["version-check"]["if"]
+        self.assertEqual(daily_guard, upload["if"].split(" && needs.version-check")[0])
+        self.assertEqual(daily_guard + " && !inputs.review_build && !inputs.request_submission",
+                         monday["jobs"]["version-check"]["if"])
         self.assertIs(monday["on"]["workflow_dispatch"]["inputs"]["request_submission"]["default"], False)
         preflight, submit = (monday["jobs"][name] for name in ("preflight", "submit"))
         self.assertEqual(preflight["needs"], ["candidate", "confirm"])
@@ -159,7 +176,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
             self.assertEqual(job["permissions"], {"actions": "read", "contents": "read"})
             self.assertEqual(job["steps"][0]["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})
         self.assertEqual(upload["permissions"], {"actions": "read", "contents": "read", "id-token": "write"})
-        self.assertEqual(upload["steps"][0]["with"], {"ref": "refs/heads/main", "fetch-depth": 0,
+        self.assertEqual(upload["steps"][0]["with"], {"ref": "${{ needs.version-check.outputs.source }}", "fetch-depth": 0,
                                                      "persist-credentials": False})
         self.assertEqual(upload["outputs"], {name: "${{ steps.plan.outputs." + name + " }}"
                                              for name in ("planner", "intent", "confirm")})
@@ -225,6 +242,8 @@ class TestFlightWorkflowTests(unittest.TestCase):
         self.assertNotIn(name, json.dumps(monday))
         self.assertIn(f"inputs.{name}", daily["jobs"]["upload"]["env"]["TESTFLIGHT_INTERNAL_ONLY"])
         for job in (*daily["jobs"].values(), *monday["jobs"].values()):
+            if job["steps"][-1].get("run") == "python3 -B scripts/ci/testflight.py version-check":
+                continue
             approval = "LEDGER_CATALOG_APPROVED_SHA256"
             self.assertEqual(job.get("env", {}).get(approval) or job["steps"][-1]["env"][approval],
                              "${{ vars.LEDGER_CATALOG_APPROVED_SHA256 }}")
@@ -256,7 +275,7 @@ class TestFlightWorkflowTests(unittest.TestCase):
                 self.assertNotIn("secrets.", json.dumps(job.get("env", {})))
                 consumers = []
                 for step in job["steps"]:
-                    if step.get("run") in ("python3 -B scripts/ci/testflight.py plan", "python3 -B scripts/ci/testflight.py publish"):
+                    if step.get("run") in tuple("python3 -B scripts/ci/testflight.py " + mode for mode in ("plan", "publish", "version-check", "upload-check")):
                         consumers.append(step)
                         for name in api:
                             self.assertEqual(step["env"][name], "${{ secrets." + name + " }}")
@@ -269,7 +288,112 @@ class TestFlightWorkflowTests(unittest.TestCase):
                             self.assertEqual(step["env"][name], "${{ secrets." + prefix + name + " }}")
                     else:
                         self.assertNotIn("secrets.", json.dumps(step))
-                self.assertEqual(len(consumers), 1)
+                self.assertEqual(len(consumers), 3 if job["runs-on"] == "nomac" else 1)
+
+
+class VersionUploadGuardTests(unittest.TestCase):
+    def setUp(self):
+        scratch = scratch_directory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.outputs = self.root / "outputs"
+        self.store = Mock(spec=testflight.AppStore)
+        self.store.app = "fixture"
+        self.store.list.return_value = []
+        self.store.builds.return_value = []
+        self.env = {"GITHUB_REPOSITORY": testflight.REPOSITORY, "GITHUB_REPOSITORY_ID": "1457903488",
+                    "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+                    "GITHUB_WORKFLOW_REF": f"{testflight.REPOSITORY}/{testflight.TESTFLIGHT_WORKFLOW}@refs/heads/main",
+                    "GITHUB_JOB": "version-check", "RUNNER_ENVIRONMENT": "github-hosted",
+                    "RUNNER_TEMP": str(self.root), "GITHUB_OUTPUT": str(self.outputs),
+                    "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
+                    "ASC_KEY_ID": "FIXTURE", "ASC_ISSUER_ID": "fixture", "ASC_PRIVATE_KEY": "fixture",
+                    "LEDGER_CATALOG_APPROVED_SHA256": "d" * 64}
+
+    @staticmethod
+    def row(version, state, platform="IOS"):
+        return {"attributes": {"versionString": version, "appVersionState": state, "platform": platform}}
+
+    def run_mode(self, mode, **env):
+        with patch.object(testflight.os, "environ", dict(self.env, **env)), \
+             patch.object(sys, "argv", ["testflight.py", mode]), \
+             patch.object(testflight, "AppStore", return_value=self.store), \
+             patch.object(testflight, "command", return_value="a" * 40), \
+             patch.object(testflight, "source_version", return_value="1.0.2"), redirect_stdout(io.StringIO()):
+            testflight.main()
+        self.store.write.assert_not_called()
+
+    def test_preflight_skips_closed_train_and_never_allocates_a_mac(self):
+        self.store.list.return_value = [self.row("1.0.2", "READY_FOR_DISTRIBUTION")]
+        self.run_mode("version-check")
+        self.assertFalse(self.outputs.exists())
+        self.assertIn("marketing-version bump PR", (self.root / "summary").read_text())
+        self.store.builds.assert_not_called()
+
+    def test_first_release_or_next_patch_is_eligible(self):
+        for rows in ([], [self.row("1.0.1", "READY_FOR_SALE")],
+                     [self.row("1.0.2", "PREPARE_FOR_SUBMISSION")]):
+            with self.subTest(rows=rows):
+                self.outputs.unlink(missing_ok=True)
+                self.store.list.return_value = rows
+                self.run_mode("version-check")
+                self.assertIn("eligible=true", self.outputs.read_text())
+
+    def test_numeric_order_platform_and_approval_states(self):
+        for state in testflight.APPROVED_VERSION_STATES:
+            self.store.list.return_value = [self.row("1.0", state), self.row("3.0", state, "MAC_OS")]
+            self.assertIsNotNone(testflight.upload_blocker(self.store, "1.0.0"))
+            self.assertIsNone(testflight.upload_blocker(self.store, "1.0.3"))
+            self.assertIsNotNone(testflight.upload_blocker(self.store, "0.9.9"))
+
+    def test_ambiguous_unknown_or_failed_api_never_authorizes(self):
+        for rows in ([self.row("1.0", "NEW_STATE")],
+                     [self.row("1.0", "READY_FOR_SALE"), self.row("1.0.0", "READY_FOR_SALE")]):
+            self.store.list.return_value = rows
+            with self.assertRaisesRegex(ValueError, "ambiguous or unknown"):
+                self.run_mode("version-check")
+            self.assertFalse(self.outputs.exists())
+        self.store.list.side_effect = RuntimeError("fixture API failure")
+        with self.assertRaisesRegex(RuntimeError, "fixture API failure"):
+            self.run_mode("version-check")
+        self.assertFalse(self.outputs.exists())
+
+    def test_mac_rechecks_exact_reservation_even_after_main_advances(self):
+        intent = dict(current("b", "b"), version="1.0.2", build="5", reserved=TODAY)
+        for release in (False, True):
+            if release:
+                intent["week"] = YESTERDAY
+            (self.root / testflight.INTENT).write_text(json.dumps(intent))
+            env = dict(GITHUB_JOB="candidate" if release else "upload", RUNNER_ENVIRONMENT="self-hosted",
+                       TESTFLIGHT_RELEASE_CANDIDATE=str(release).lower(),
+                       GITHUB_WORKFLOW_REF=f"{testflight.REPOSITORY}/{testflight.RELEASE_WORKFLOW if release else testflight.TESTFLIGHT_WORKFLOW}@refs/heads/main")
+            self.store.list.return_value = [self.row("1.0.2", "PREPARE_FOR_SUBMISSION")]
+            self.run_mode("upload-check", **env)
+            # Approval races the archive. The same entry point executes again
+            # before the NoMac sender, and must fail the job instead of sending.
+            self.store.list.return_value = [self.row("1.0.2", "READY_FOR_DISTRIBUTION")]
+            with self.assertRaisesRegex(ValueError, "Production upload stopped"):
+                self.run_mode("upload-check", **env)
+            self.assertFalse(self.outputs.exists())
+        self.store.write.assert_not_called()
+
+    def test_visible_reservation_never_sends_again(self):
+        intent = dict(current("b", "b"), version="1.0.2", build="5", reserved=TODAY)
+        (self.root / testflight.INTENT).write_text(json.dumps(intent))
+        self.store.builds.return_value = [build(5, "PROCESSING")]
+        self.store.matches_version.return_value = True
+        with self.assertRaisesRegex(ValueError, "already lists the reserved build"):
+            self.run_mode("upload-check", GITHUB_JOB="upload", RUNNER_ENVIRONMENT="self-hosted")
+
+    def test_monday_in_review_version_does_not_allocate_mac(self):
+        self.store.list.return_value = [self.row("1.0.2", "IN_REVIEW")]
+        self.run_mode("version-check", TESTFLIGHT_RELEASE_CANDIDATE="true",
+                      GITHUB_WORKFLOW_REF=f"{testflight.REPOSITORY}/{testflight.RELEASE_WORKFLOW}@refs/heads/main")
+        self.assertFalse(self.outputs.exists())
+        self.assertIsNone(testflight.upload_blocker(self.store, "1.0.2"))
+
+    def test_current_project_literal_lookup(self):
+        self.assertRegex(testflight.source_version(), r"^[0-9]+(\.[0-9]+){0,2}$")
 
 
 class AppLookupTests(unittest.TestCase):

@@ -112,6 +112,7 @@ exit 2
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue((report / "TestResults.xcresult").is_dir())
+                self.assertEqual((report / "test-timeout-seconds.txt").read_text().strip(), "180")
                 self.assertEqual((report / "coverage.json").read_text(), '{"targets":[]}\n')
                 timings = (report / "ios-timings.tsv").read_text().splitlines()
                 self.assertEqual([line.split("\t")[0] for line in timings],
@@ -211,7 +212,7 @@ exit 2
         self.assertEqual(full["if"], "github.event_name == 'merge_group'")
         steps = full["steps"]
         commands = "\n".join(step.get("run", "") for step in steps)
-        self.assertIn("ios-tests.sh --disposable-host", commands)
+        self.assertIn("ios-test-selection.sh", commands)
         self.assertIn("foundation-tests.sh --coverage", commands)
         self.assertIn("coverage_gate.py", commands)
         self.assertIn("--xcresult", commands)
@@ -226,7 +227,16 @@ exit 2
         self.assertEqual(set(compact["with"]["path"].splitlines()), {
             directory + name for name in ("summary.json", "executed-tests.json", "coverage.json",
                                           "coverage.md", "*.lcov", "ios-timings.tsv",
-                                          "test-workers.txt", "test-scheme.txt", "test-timeout-seconds.txt", "xcode-version.txt", "runtime.txt")
+                                          "test-workers.txt", "test-scheme.txt", "test-timeout-seconds.txt",
+                                          "xcode-version.txt", "runtime.txt",
+                                          "selection.json", "selection-observation.json",
+                                          "selected-candidate/selection-observation.json",
+                                          "selected-candidate/selected-coverage.md",
+                                          "selected-candidate/ios-timings.tsv",
+                                          "selected-candidate/summary.json",
+                                          "selected-candidate/executed-tests.json",
+                                          "selected-candidate/coverage.json",
+                                          "selected-candidate/xcodebuild-status.txt")
         })
         self.assertEqual(diagnostics["with"]["path"], directory)
         self.assertEqual(diagnostics["if"],
