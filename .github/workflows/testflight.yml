@@ -19,12 +19,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  upload:
-    name: Plan and deliver Production TestFlight
+  version-check:
     if: >-
       github.repository_id == '1457903488' && github.repository == 'tabletop-ledger/tabletop-ledger' &&
       github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
       (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: testflight-production
+    outputs:
+      eligible: ${{ steps.version.outputs.eligible }}
+      source: ${{ steps.version.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - id: version
+        name: Check whether the production iOS version is still open for uploads
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: python3 -B scripts/ci/testflight.py version-check
+
+  upload:
+    name: Plan and deliver Production TestFlight
+    needs: version-check
+    if: >-
+      github.repository_id == '1457903488' && github.repository == 'tabletop-ledger/tabletop-ledger' &&
+      github.ref == 'refs/heads/main' && github.event.repository.default_branch == 'main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      needs.version-check.outputs.eligible == 'true'
     runs-on: nomac
     timeout-minutes: 60
     environment: testflight-production
@@ -44,7 +70,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/heads/main
+          ref: ${{ needs.version-check.outputs.source }}
           fetch-depth: 0
           persist-credentials: false
       # The fingerprint includes this Mac's Xcode and device SDK builds and resolved app settings.
@@ -76,6 +102,13 @@ jobs:
           ref: ${{ steps.plan.outputs.source }}
           path: reserved-source
           persist-credentials: false
+      - name: Recheck reserved version before signing
+        if: steps.plan.outputs.upload == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: python3 -B scripts/ci/testflight.py upload-check
       - name: Prepare NoMac signing for app.luis.GameJournal
         if: steps.plan.outputs.upload == 'true'
         id: signing
@@ -94,6 +127,13 @@ jobs:
           NOMAC_TEAM_ID: ${{ steps.signing.outputs.team-id }}
           POSTHOG_UPLOAD_DSYM: ${{ vars.LEDGER_POSTHOG_DSYM_UPLOAD }}
         run: python3 -B "$GITHUB_WORKSPACE/scripts/ci/nomac_candidate.py" archive
+      - name: Recheck reserved version immediately before sending
+        if: steps.plan.outputs.upload == 'true'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: python3 -B scripts/ci/testflight.py upload-check
       - name: Send to TestFlight with NoMac
         id: send
         if: steps.plan.outputs.upload == 'true'
