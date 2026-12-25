@@ -26,6 +26,18 @@ class IOSShardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             shards.discover(data)
 
+    def test_discovery_skips_only_the_single_empty_recap_helper(self):
+        helper = "GameJournalUITests/RecapUITestCase"
+
+        def discover(*extra):
+            enabled = [{"identifier": name} for name in (A, helper, B, C, *extra)]
+            return shards.discover({"errors": [], "values": [{"enabledTests": enabled}]})
+
+        self.assertEqual(discover(), [A, B, C])
+        for entry in (helper, helper + "/testUnexpected()", "GameJournalUITests/UnknownClass"):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                discover(entry)
+
     def test_execution_inventory_uses_target_qualified_test_cases(self):
         node = {"nodeType": "Test Case",
                 "nodeIdentifierURL": "test://com.apple.xcode/GameJournal/GameJournalTests/ApplicationTests/testC",
