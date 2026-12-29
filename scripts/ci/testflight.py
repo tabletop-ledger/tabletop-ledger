@@ -58,6 +58,11 @@ def version_key(version):
     return tuple((list(map(int, version.split("."))) + [0, 0])[:3])
 
 
+def normalized_release_notes(value):
+    """Compare only benign line ending and surrounding whitespace differences."""
+    return (value or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
 def source_version():
     # Hosted Linux cannot resolve Xcode settings. Require the current project's
     # two identical literal settings; the Mac independently resolves the actual
@@ -276,26 +281,70 @@ class AppStore:
                              f"Check the selection in {self.distribution_link()} and rerun.")
         return "Selected"
 
+    def previous_release_notes(self, draft):
+        """Return the immediately preceding approved/distributed iOS version's en-US notes."""
+        target = version_key(draft["attributes"]["versionString"])
+        older = {}
+        for row in self.list(f"apps/{self.app}/appStoreVersions", {"filter[platform]": "IOS"}):
+            attrs = row["attributes"]
+            if attrs.get("platform") != "IOS":
+                continue
+            key = version_key(attrs["versionString"])
+            if key >= target:
+                continue
+            state = attrs.get("appVersionState") or attrs.get("appStoreState")
+            if key in older or state not in OPEN_UPLOAD_STATES | CLOSED_UPLOAD_STATES:
+                return None
+            older[key] = (row, state)
+        released = [key for key, (_, state) in older.items() if state in CLOSED_UPLOAD_STATES]
+        if not released:
+            return None
+        previous, _ = older[max(released)]
+        path = f"appStoreVersions/{previous['id']}/appStoreVersionLocalizations"
+        rows = [row for row in self.list(path) if row["attributes"]["locale"] == "en-US"]
+        if len(rows) != 1:
+            return None
+        return normalized_release_notes(rows[0]["attributes"].get("whatsNew"))
+
     def prepare_release_notes(self, draft):
-        """Fill only blank US English store notes; never overwrite feature notes."""
+        """Default blank or inherited US English notes without replacing distinct feature notes."""
         path = f"appStoreVersions/{draft['id']}/appStoreVersionLocalizations"
         rows = [row for row in self.list(path) if row["attributes"]["locale"] == "en-US"]
         if len(rows) != 1:
             report("No unique en-US App Store localization. Complete What's New manually before review.")
             return
         row = rows[0]
-        if (row["attributes"].get("whatsNew") or "").strip():
-            report("Preserved existing en-US App Store What's New notes.")
+        current = row["attributes"].get("whatsNew")
+        normalized = normalized_release_notes(current)
+        if normalized == DEFAULT_WHATS_NEW:
+            report("App Store What's New already uses the default.")
             return
+        reason = "blank"
+        if normalized:
+            previous = self.previous_release_notes(draft)
+            if previous is None:
+                report("Could not establish unique previous-release notes. Preserved existing en-US What's New.")
+                return
+            if normalized != previous:
+                report("Preserved existing en-US App Store What's New notes.")
+                return
+            reason = "inherited"
+        # The historical lookup can take time. If the draft changed meanwhile,
+        # do not overwrite the newly entered notes.
+        latest = [item for item in self.list(path) if item["attributes"]["locale"] == "en-US"]
+        if (len(latest) != 1 or latest[0]["id"] != row["id"]
+                or latest[0]["attributes"].get("whatsNew") != current):
+            raise ValueError("App Store What's New changed during preparation. Check the draft before rerunning.")
         self.write(f"appStoreVersionLocalizations/{row['id']}", {
             "type": "appStoreVersionLocalizations", "id": row["id"],
             "attributes": {"whatsNew": DEFAULT_WHATS_NEW},
         }, method="PATCH")
-        saved = [item for item in self.list(path) if item["id"] == row["id"]]
-        if len(saved) != 1 or saved[0]["attributes"].get("whatsNew") != DEFAULT_WHATS_NEW:
+        saved = [item for item in self.list(path) if item["attributes"]["locale"] == "en-US"]
+        if (len(saved) != 1 or saved[0]["id"] != row["id"]
+                or saved[0]["attributes"].get("whatsNew") != DEFAULT_WHATS_NEW):
             raise ValueError("Apple did not confirm the default What's New notes. Check the draft before rerunning.")
-        report(f"Filled blank en-US App Store What's New: {DEFAULT_WHATS_NEW} "
-               "For significant features, replace the generic notes before approving App Review.")
+        report(f"Replaced {reason} en-US App Store What's New: {DEFAULT_WHATS_NEW} "
+               "For significant features, enter specific notes before submitting to App Review.")
 
     def notes(self, build):
         return next((note for note in self.list(f"builds/{build['id']}/betaBuildLocalizations")

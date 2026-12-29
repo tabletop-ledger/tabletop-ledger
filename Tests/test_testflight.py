@@ -821,8 +821,12 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.localizations_path = "appStoreVersions/draft/appStoreVersionLocalizations"
         self.localized = {"id": "en", "attributes": {"locale": "en-US", "whatsNew": "Existing feature notes"}}
         self.localizations = [self.localized]
-        self.store = fixture_store({"apps/app/appStoreVersions": [self.row],
-                                    self.localizations_path: self.localizations})
+        self.versions = [self.row]
+        self.previous_localizations = [{"id": "prior-en", "attributes": {"locale": "en-US",
+                                                                        "whatsNew": "Prior feature notes"}}]
+        self.store = fixture_store({"apps/app/appStoreVersions": self.versions,
+                                    self.localizations_path: self.localizations,
+                                    "appStoreVersions/prior/appStoreVersionLocalizations": self.previous_localizations})
         self.store.selected_build = Mock(return_value=None)
         self.store.builds = Mock(return_value=[])
         self.store.matches_version = Mock(return_value=True)
@@ -1128,6 +1132,74 @@ class ReleaseCandidateTests(unittest.TestCase):
         self.confirm()
         self.assertEqual(self.store.write.call_count, 1)
         self.assertEqual(self.localized["attributes"]["whatsNew"], "New score breakdowns.")
+
+    def previous_version(self, version="0.0.10", state="READY_FOR_DISTRIBUTION", platform="IOS", id="prior"):
+        return {"id": id, "attributes": {"versionString": version, "platform": platform,
+                                         "appVersionState": state}}
+
+    def test_confirmation_replaces_inherited_notes_from_latest_older_ios_version(self):
+        self.store.builds.return_value = [build(5)]
+        self.store.selected_build.return_value = "build-5"
+        self.versions.extend([self.previous_version("0.0.9", "REPLACED_WITH_NEW_VERSION", id="older"),
+                              self.previous_version(),
+                              self.previous_version("0.0.11", platform="MAC_OS", id="mac")])
+        inherited = "First shipped feature.\nSecond shipped feature."
+        self.previous_localizations[0]["attributes"]["whatsNew"] = inherited
+        self.localized["attributes"]["whatsNew"] = "  " + inherited.replace("\n", "\r\n") + "\r\n"
+        other = {"id": "fr", "attributes": {"locale": "fr-FR", "whatsNew": "Précédent"}}
+        self.localizations.append(other)
+
+        def save(path, data, **kwargs):
+            self.localized["attributes"].update(data["attributes"])
+
+        self.store.write.side_effect = save
+        self.confirm()
+        self.assertEqual(self.localized["attributes"]["whatsNew"], testflight.DEFAULT_WHATS_NEW)
+        self.assertIn("Replaced inherited", self.summary.read_text())
+        self.assertEqual(other["attributes"]["whatsNew"], "Précédent")
+        self.confirm()
+        self.store.write.assert_called_once_with("appStoreVersionLocalizations/en", {
+            "type": "appStoreVersionLocalizations", "id": "en",
+            "attributes": {"whatsNew": testflight.DEFAULT_WHATS_NEW},
+        }, method="PATCH")
+        self.assertEqual(self.previous_localizations[0]["attributes"]["whatsNew"], inherited)
+        self.localized["attributes"]["whatsNew"] = inherited.replace("Second", "New")
+        self.confirm()
+        self.assertEqual(self.localized["attributes"]["whatsNew"], inherited.replace("Second", "New"))
+        self.assertEqual(self.store.write.call_count, 1)
+
+    def test_ambiguous_or_missing_previous_release_does_not_replace_nonblank_notes(self):
+        self.localized["attributes"]["whatsNew"] = "Prior feature notes"
+        previous = self.previous_version()
+        for versions, locales in (
+            ([self.row], self.previous_localizations),
+            ([self.row, previous, self.previous_version(id="duplicate")], self.previous_localizations),
+            ([self.row, previous, self.previous_version("0.0.11", "UNKNOWN")], self.previous_localizations),
+            ([self.row, previous], []),
+            ([self.row, previous], [dict(self.previous_localizations[0], id="duplicate")] * 2),
+            ([self.row, previous], [{"id": "fr", "attributes": {"locale": "fr-FR", "whatsNew": "Prior feature notes"}}]),
+        ):
+            with self.subTest(versions=versions, locales=locales), \
+                 patch.object(testflight.os, "environ", self.env), \
+                 patch.object(self.store, "list", side_effect=lambda path, params=None: {
+                     "apps/app/appStoreVersions": versions,
+                     self.localizations_path: self.localizations,
+                     "appStoreVersions/prior/appStoreVersionLocalizations": locales,
+                 }[path]), redirect_stdout(io.StringIO()):
+                self.store.prepare_release_notes(self.row)
+                self.assertEqual(self.localized["attributes"]["whatsNew"], "Prior feature notes")
+                self.store.write.assert_not_called()
+
+    def test_notes_changed_during_history_lookup_are_not_overwritten(self):
+        self.localized["attributes"]["whatsNew"] = "Prior feature notes"
+        previous = self.previous_version()
+        changed = {"id": "en", "attributes": {"locale": "en-US", "whatsNew": "New release notes"}}
+        with patch.object(testflight.os, "environ", self.env), \
+             patch.object(self.store, "list", side_effect=[
+                 self.localizations, [self.row, previous], self.previous_localizations, [changed]
+             ]), self.assertRaisesRegex(ValueError, "changed during preparation"):
+            self.store.prepare_release_notes(self.row)
+        self.store.write.assert_not_called()
 
     def test_confirmation_does_not_fill_wrong_or_ambiguous_locale(self):
         self.store.builds.return_value = [build(5)]

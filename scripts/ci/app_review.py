@@ -1,4 +1,4 @@
-"""Preflight and approval-gated review of an already selected Monday production candidate."""
+"""Preflight and opt-in automated review of an already selected Monday production candidate."""
 import hashlib
 import html
 import json
@@ -172,15 +172,15 @@ def run(store, intent, mode):
         tf.report_release(store, intent, candidate)
         return
     if mode == "preflight":
-        tf.report_release(store, intent, "Read-only preflight passed. Smoke-test this production TestFlight "
-                          "build before approving submission and automatic release")
+        tf.report_release(store, intent, "Read-only preflight passed. When submission is requested and enabled, "
+                          "the protected job rechecks this candidate before submitting for automatic release")
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             for locale, notes in sorted(candidate["notes"].items()):
                 print(f"\n<pre>{html.escape(locale)}\n{html.escape(notes)}</pre>", file=summary)
         tf.output(digest=digest(candidate), build=intent["build"])
         return
     require(mode == "submit" and os.environ.get("APPROVED_DIGEST") == digest(candidate),
-            "Candidate or release notes changed. Repeat preflight and approval.")
+            "Candidate or release notes changed. Repeat preflight before submitting.")
     require(os.environ.get("REVIEW_ENABLED") == "true",
             "Protected App Review submission is disabled. Set REVIEW_ENABLED=true as a repository Actions variable.")
     submit(store, candidate)
