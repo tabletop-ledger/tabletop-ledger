@@ -1018,7 +1018,10 @@ final class AutomaticSharingUITests: RecapUITestCase {
         XCTAssertTrue(dialog.buttons["Remove access"].appears(within: 5))
         dialog.buttons["Remove access"].tap()
         XCTAssertTrue(dialog.disappears(within: 4))
-        XCTAssertEqual(receipts.count, 1)
+        // The confirmation dialog dismisses before the asynchronous revocation
+        // necessarily updates the visible sharing receipts.
+        XCTAssertTrue(UITestWaitPolicy.until(timeout: 6) { receipts.count == 1 },
+                      "Expected exactly one remaining sharing receipt after revocation")
     }
 
     func testAutomaticPrivateSaveAtLargeText() throws {
