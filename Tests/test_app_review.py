@@ -63,15 +63,15 @@ class AppReviewTests(unittest.TestCase):
             self.assertEqual(self.version["releaseType"], "AFTER_APPROVAL")
             self.rows["reviewSubmissions"][0]["attributes"]["state"] = "WAITING_FOR_REVIEW"
 
-    def approve(self):
+    def capture_preflight_digest(self):
         os.environ["APPROVED_DIGEST"] = review.digest(review.snapshot(self.store, self.intent))
 
-    def test_read_only_then_approved_then_retry(self):
+    def test_read_only_then_automated_submission_then_retry(self):
         intent = review.reservation(self.intents, "42")
         review.run(self.store, intent, "preflight")
         self.store.write.assert_not_called()
         self.assertIn("New &lt;feature&gt;", self.summary.read_text())
-        self.approve()
+        self.capture_preflight_digest()
         review.run(self.store, intent, "submit")
         review.run(self.store, intent, "submit")
         self.assertEqual(self.store.write.call_count, 4)
@@ -125,7 +125,7 @@ class AppReviewTests(unittest.TestCase):
             review.reservation(self.intents, "42")
 
     def test_disabled_submission_fails_closed_but_preflight_is_read_only(self):
-        self.approve()
+        self.capture_preflight_digest()
         for value in (None, "", "false", "TRUE", "1"):
             with self.subTest(value=value), patch.dict(os.environ):
                 if value is None:
@@ -137,8 +137,8 @@ class AppReviewTests(unittest.TestCase):
                     review.run(self.store, self.intent, "submit")
         self.store.write.assert_not_called()
 
-    def test_changed_notes_or_missing_approval_prevents_submission(self):
-        self.approve()
+    def test_changed_notes_or_missing_preflight_digest_prevents_submission(self):
+        self.capture_preflight_digest()
         with patch.dict(os.environ, APPROVED_DIGEST=""), self.assertRaises(ValueError):
             review.run(self.store, self.intent, "submit")
         self.locale["whatsNew"] = "Changed"
@@ -155,7 +155,7 @@ class AppReviewTests(unittest.TestCase):
         self.store.write.assert_not_called()
         item["id"] = "version"
         self.rows["reviewSubmissions"][0]["attributes"]["state"] = "READY_FOR_REVIEW"
-        self.approve()
+        self.capture_preflight_digest()
         review.run(self.store, self.intent, "submit")
         self.assertEqual(self.store.write.call_count, 2)
 
